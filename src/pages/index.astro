@@ -3,6 +3,7 @@ export const prerender = true
 
 import { Image, getImage } from 'astro:assets'
 import Layout from '@/layouts/Layout.astro'
+import Mark from '@/components/Mark.astro'
 import PostList from '@/components/PostList.astro'
 import WorkList from '@/components/WorkList.astro'
 import avatar from '@/assets/colin.jpg'
@@ -19,7 +20,7 @@ const portrait = await getImage({ src: avatar, width: 400, height: 400, format: 
 const schema = profilePage(`${person.name} – ${person.title}`, new URL(portrait.src, Astro.site).href)
 ---
 
-<Layout image="/og/home.jpg" schema={schema}>
+<Layout image="/og/home.jpg" imageAlt="Colin Armstrong — Founder & CEO of Paragraph" schema={schema}>
   <!-- The entrance plays once per visit; coming back later, the page is just there.
        If Chrome prerendered the page (see prefetch in astro.config.mjs), it
        waits until the page is shown, rather than playing unseen. -->
@@ -80,7 +81,7 @@ const schema = profilePage(`${person.name} – ${person.title}`, new URL(portrai
         >, and in a few venture funds that do the same.
       </p>
       <p>
-        On the side I build small tools like {
+        On the side I build <a class="link" href="/projects">small tools</a> like {
           projects.map((project, index) => (
             <>{index > 0 && (index === projects.length - 1 ? ', and ' : ', ')}<a
               class="link"
@@ -92,14 +93,14 @@ const schema = profilePage(`${person.name} – ${person.title}`, new URL(portrai
           href="/photography"
           >photography<span class="fan" aria-hidden="true"
             ><span class="print p1"
-              ><Image src={heron} alt="" widths={[176]} sizes="88px" format="webp" quality={78} /></span
+              ><Image src={heron} alt="" widths={[176, 240]} sizes="88px" format="webp" quality={78} /></span
             ><span class="print p2 tall"
-              ><Image src={motmot} alt="" widths={[104]} sizes="52px" format="webp" quality={78} /></span
+              ><Image src={motmot} alt="" widths={[104, 156]} sizes="52px" format="webp" quality={78} /></span
             ><span class="print p3"
-              ><Image src={fitzRoy} alt="" widths={[176]} sizes="88px" format="webp" quality={78} /></span
+              ><Image src={fitzRoy} alt="" widths={[176, 240]} sizes="88px" format="webp" quality={78} /></span
             ></span
           ></a
-        >, wine, cooking & cycling.
+        >, wine, cooking, and cycling.
       </p>
     </div>
 
@@ -109,7 +110,7 @@ const schema = profilePage(`${person.name} – ${person.title}`, new URL(portrai
           <div class="section-head">
             <h2 id="writing">Writing</h2>
             <a class="more" href="/writing">
-              All posts
+              All {articles.length} posts
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 <path
                   d="M3 8h9.5M8.5 4l4 4-4 4"
@@ -122,16 +123,64 @@ const schema = profilePage(`${person.name} – ${person.title}`, new URL(portrai
               </svg>
             </a>
           </div>
-          <PostList posts={articles.slice(0, 5)} />
+          <PostList posts={articles.slice(0, 3)} />
         </section>
       )
     }
 
+    <section class="section" aria-labelledby="projects">
+      <div class="section-head">
+        <h2 id="projects">Projects</h2>
+        <a class="more" href="/projects">
+          Projects & press
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path
+              d="M3 8h9.5M8.5 4l4 4-4 4"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linecap="round"
+              stroke-linejoin="round"></path>
+          </svg>
+        </a>
+      </div>
+      <ul class="rows">
+        {
+          projects.map((project) => (
+            <li>
+              <a class="project" href={project.href} rel="noopener">
+                <Mark logo={project.logo} size={22} />
+                <span class="project-text">
+                  <span class="project-name">
+                    <span class="stroke">{project.name}</span>
+                  </span>
+                  <span class="project-about">{project.summary}</span>
+                </span>
+                <span class="project-domain">
+                  {project.href.replace(/^https?:\/\//, '')}
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                      d="M5 11 11 5M6 5h5v5"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.3"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
     <section class="section" aria-labelledby="work">
       <div class="section-head">
         <h2 id="work">Work</h2>
-        <a class="more" href="/projects">
-          Projects & work
+        <a class="more" href="/projects#work">
+          Full history
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path
               d="M3 8h9.5M8.5 4l4 4-4 4"
@@ -248,6 +297,62 @@ const schema = profilePage(`${person.name} – ${person.title}`, new URL(portrai
     }
   }
 
+  @media (hover: none) {
+    .fan {
+      display: none;
+    }
+  }
+
+  .project {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 13px 0;
+  }
+
+  .project-text {
+    display: grid;
+    flex: 1;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .project-name {
+    font-size: 19px;
+    line-height: 1.35;
+  }
+
+  .project-about {
+    color: var(--ink-2);
+    font-size: 16px;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
+  .project-domain {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    margin-left: 8px;
+    color: var(--ink-3);
+    font-size: 15.5px;
+  }
+
+  .project-domain svg {
+    width: 14px;
+    height: 14px;
+    transition: transform 220ms var(--ease);
+  }
+
+  .project:hover .project-domain {
+    color: var(--ink);
+  }
+
+  .project:hover .project-domain svg {
+    transform: translate(2px, -2px);
+  }
+
   /* Soft focus, once per visit: a five-pixel lift resolves with the name,
      while the portrait and bio fade gently into place. */
   @media (prefers-reduced-motion: no-preference) {
@@ -304,6 +409,33 @@ const schema = profilePage(`${person.name} – ${person.title}`, new URL(portrai
     .bio {
       margin-top: 28px;
       font-size: 19px;
+    }
+
+    .project {
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 4px 12px;
+    }
+
+    .project :global(.mark) {
+      margin-top: 2px;
+    }
+
+    .project-text {
+      flex-basis: calc(100% - 34px);
+    }
+
+    .project-name {
+      font-size: 18px;
+    }
+
+    .project-about {
+      font-size: 15.5px;
+    }
+
+    .project-domain {
+      margin-left: 34px;
+      font-size: 14.5px;
     }
   }
 </style>

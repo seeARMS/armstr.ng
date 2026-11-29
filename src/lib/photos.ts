@@ -79,12 +79,12 @@ export function byPlace(photos: Photo[]) {
   for (const p of photos) if (p.place) groups.set(p.place.slug, [...(groups.get(p.place.slug) ?? []), p])
   return [...groups]
     .map(([slug, list]) => {
-      const sorted = [...list].sort((a, b) => (b.taken ?? '').localeCompare(a.taken ?? ''))
+      const sorted = list.toSorted((a, b) => (b.taken ?? '').localeCompare(a.taken ?? ''))
       const cover = sorted.find((p) => p.name === (places[slug] as { cover?: string }).cover) ?? sorted[0]
       const dates = sorted.map((p) => p.taken).filter((d): d is string => Boolean(d))
       // The cover leads the place's photos, then the rest, newest first.
       const ordered = [cover, ...sorted.filter((p) => p !== cover)]
-      return { ...place(slug), photos: ordered, cover, latest: dates[0] ?? '', when: span([...dates].reverse()) }
+      return { ...place(slug), photos: ordered, cover, latest: dates[0] ?? '', when: span(dates.toReversed()) }
     })
     .sort((a, b) => b.latest.localeCompare(a.latest))
 }

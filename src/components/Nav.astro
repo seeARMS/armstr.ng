@@ -35,7 +35,7 @@ const isActive = (href: string) => path.startsWith(href)
         sizes="28px"
         format="webp"
         quality={82}
-        loading="eager"
+        loading={isHome ? 'lazy' : 'eager'}
         class:list={['face', { away: isHome }]}
       />
       <span>armstr<span>.ng</span></span>
@@ -76,7 +76,13 @@ const isActive = (href: string) => path.startsWith(href)
       }
     </nav>
 
-    <button class="theme" type="button" onclick="toggleDarkMode(this)" aria-label="Toggle dark mode">
+    <button
+      class="theme"
+      type="button"
+      onclick="toggleDarkMode(this)"
+      aria-label="Toggle dark mode"
+      data-theme-toggle
+    >
       <!-- Tonight's moon, drawn by the script below: the disc, and its lit
            part filled in. Until then (or without scripts), a first quarter. -->
       <svg class="moon" viewBox="0 0 16 16" aria-hidden="true" data-moon>
@@ -100,9 +106,12 @@ const isActive = (href: string) => path.startsWith(href)
          is as seen from the Northern Hemisphere (right while waxing). -->
     <script is:inline>
       ;(() => {
-        const svg = document.querySelector('[data-moon]')
+        const btn = document.querySelector('[data-theme-toggle]')
+        const svg = btn?.querySelector('[data-moon]')
         const lit = svg?.querySelector('[data-moon-lit]')
-        if (!lit) return
+        if (!btn || !lit) return
+        const dark = document.documentElement.classList.contains('dark')
+        btn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode')
         const MONTH = 29.530588853 * 864e5
         const age = (((Date.now() - Date.UTC(2000, 0, 6, 18, 14)) % MONTH) + MONTH) % MONTH / MONTH
         const c = Math.cos(2 * Math.PI * age)
@@ -117,7 +126,9 @@ const isActive = (href: string) => path.startsWith(href)
         lit.setAttribute('d', `M8 ${8 - r}A${r} ${r} 0 0 ${limb} 8 ${8 + r}A${rx} ${r} 0 0 ${terminator} 8 ${8 - r}Z`)
         const names = ['new moon', 'waxing crescent', 'first quarter', 'waxing gibbous', 'full moon', 'waning gibbous', 'last quarter', 'waning crescent']
         const name = names[Math.round(age * 8) % 8]
-        svg.querySelector('title').textContent = `The moon tonight: ${name}, ${Math.round(((1 - c) / 2) * 100)}% lit`
+        const phase = `The moon tonight: ${name}, ${Math.round(((1 - c) / 2) * 100)}% lit`
+        svg.querySelector('title').textContent = phase
+        btn.title = phase
       })()
     </script>
   </div>
@@ -312,6 +323,16 @@ const isActive = (href: string) => path.startsWith(href)
 
   :global(.dark) .theme .sun {
     display: block;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not(.light)) .theme .moon {
+      display: none;
+    }
+
+    :global(:root:not(.light)) .theme .sun {
+      display: block;
+    }
   }
 
   /* On a phone the wordmark and the toggle share the top line, and the links

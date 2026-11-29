@@ -4,11 +4,12 @@
 import { shortDate, year } from '@/lib/format'
 
 interface Props {
-  posts: { title: string; link: string; isoDate: string }[]
+  posts: { title: string; subtitle?: string; link: string; isoDate: string }[]
   byYear?: boolean
+  showSubtitles?: boolean
 }
 
-const { posts, byYear = false } = Astro.props
+const { posts, byYear = false, showSubtitles = false } = Astro.props
 const rows = posts.map((post, i) => ({
   ...post,
   year: year(post.isoDate),
@@ -22,8 +23,11 @@ const rows = posts.map((post, i) => ({
       <li class:list={{ 'new-year': byYear && post.firstOfYear }}>
         <a href={post.link}>
           {byYear && <span class="year">{post.firstOfYear ? post.year : ''}</span>}
-          <span class="title">
-            <span class="stroke">{post.title}</span>
+          <span class="body">
+            <span class="title">
+              <span class="stroke">{post.title}</span>
+            </span>
+            {showSubtitles && post.subtitle && <span class="subtitle">{post.subtitle}</span>}
           </span>
           <time class="date" datetime={post.isoDate}>
             {byYear ? (
@@ -63,9 +67,21 @@ const rows = posts.map((post, i) => ({
     font-size: 17px;
   }
 
-  .title {
-    flex: 0 1 auto;
+  .body {
+    display: grid;
+    flex: 1;
+    gap: 2px;
     min-width: 0;
+  }
+
+  .title {
+    text-wrap: pretty;
+  }
+
+  .subtitle {
+    color: var(--ink-2);
+    font-size: 16px;
+    line-height: 1.45;
     text-wrap: pretty;
   }
 

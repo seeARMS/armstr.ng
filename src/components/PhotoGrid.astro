@@ -20,7 +20,7 @@ const pages = ['/photography', ...collectionKeys.map((key) => `/photography/${ke
   {
     photos.map((p) => (
       <figure class="item" data-id={p.name} data-night={p.night ? '' : undefined} style={`--ar: ${(p.image.width / p.image.height).toFixed(4)}`}>
-        <PhotoThumb photo={p} widths={[400, 800, 1200, 1600]} sizes={GRID} />
+        <PhotoThumb photo={p} widths={[300, 600, 800, 1200, 1600]} sizes={GRID} />
         <figcaption class="about">
           {p.caption && <p class="about-what">{p.caption}</p>}
           {p.place && (
@@ -114,14 +114,16 @@ const pages = ['/photography', ...collectionKeys.map((key) => `/photography/${ke
     // reshuffle every column.) Without a script, the CSS columns stand.
     const narrow = matchMedia('(max-width: 639px)')
     let laidOut = 0
-    const layout = () => {
-      const width = grid.clientWidth
+    let itemTops = []
+    const layout = (knownWidth) => {
+      const width = knownWidth ?? grid.clientWidth
       if (grid.dataset.view !== 'grid' || !width) {
         if (!grid.hasAttribute('data-masonry')) return
         grid.removeAttribute('data-masonry')
         grid.style.removeProperty('height')
         for (const item of grid.children) for (const p of ['left', 'top', 'width']) item.style.removeProperty(p)
         laidOut = 0
+        itemTops = []
         return
       }
       if (width === laidOut) return
@@ -129,9 +131,11 @@ const pages = ['/photography', ...collectionKeys.map((key) => `/photography/${ke
       const count = narrow.matches ? 2 : Math.max(1, Math.min(4, Math.floor((width + gap) / (240 + gap))))
       const column = (width - gap * (count - 1)) / count
       const heights = new Array(count).fill(0)
+      itemTops = []
       for (const item of grid.children) {
         let c = 0
         for (let i = 1; i < count; i++) if (heights[i] < heights[c] - 1) c = i
+        itemTops.push(heights[c])
         item.style.left = `${c * (column + gap)}px`
         item.style.top = `${heights[c]}px`
         item.style.width = `${column}px`
@@ -141,23 +145,31 @@ const pages = ['/photography', ...collectionKeys.map((key) => `/photography/${ke
       grid.dataset.masonry = ''
       laidOut = width
     }
-    new ResizeObserver(layout).observe(grid)
+    new ResizeObserver(() => layout()).observe(grid)
 
-    const apply = (view) => {
+    const apply = (view, knownWidth) => {
       grid.dataset.view = view
-      layout()
+      layout(knownWidth)
       const sizes = view === 'rows' ? grid.dataset.sizesRows : grid.dataset.sizesGrid
       for (const img of imgs) if (img.sizes !== sizes) img.sizes = sizes
       if (views) views.dataset.at = view === 'rows' ? '1' : '0'
       for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.viewPick === (view === 'rows' ? 'list' : 'grid')))
     }
-    apply(saved())
+    const gridBox = grid.getBoundingClientRect()
+    const initialView = saved()
+    apply(initialView, gridBox.width)
     // A page Chrome prerendered may have been laid out before the view last changed.
     document.addEventListener('prerenderingchange', () => apply(saved()), { once: true })
-    // The first screenful loads at once, not when the browser gets round to
-    // lazy ones: arriving from another collection, these are the photos just
-    // on screen, and the page transition needs them there as it glides.
-    for (const img of imgs) if (img.getBoundingClientRect().top < innerHeight * 1.25) img.loading = 'eager'
+    // The first screenful loads at once, using the positions already computed
+    // above instead of triggering a second layout pass.
+    const fold = innerHeight * 1.25
+    if (initialView === 'rows') {
+      for (let i = 0; i < Math.min(2, imgs.length); i++) imgs[i].loading = 'eager'
+    } else {
+      for (let i = 0; i < imgs.length; i++) {
+        if (gridBox.top + (itemTops[i] ?? 0) < fold) imgs[i].loading = 'eager'
+      }
+    }
 
     let named = []
     const clear = () => {
@@ -272,7 +284,7 @@ const pages = ['/photography', ...collectionKeys.map((key) => `/photography/${ke
 
   .grid[data-view='rows'] .item {
     display: flex;
-    align-items: flex-end;
+    align-items: flex-start;
     gap: 36px;
     margin: 0;
   }
@@ -287,6 +299,14 @@ const pages = ['/photography', ...collectionKeys.map((key) => `/photography/${ke
     flex: 1;
     min-width: 0;
     max-width: 260px;
+  }
+
+  @media (min-width: 900px) {
+    .grid[data-view='rows'] .about {
+      position: sticky;
+      top: 96px;
+      padding-top: 2px;
+    }
   }
 
   .about-what {

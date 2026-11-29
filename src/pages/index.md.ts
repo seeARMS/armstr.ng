@@ -22,16 +22,21 @@ export const GET: APIRoute = async () => {
     // The bio, as on the home page (index.astro); change both.
     `I'm building ${link('Paragraph', 'https://paragraph.com')}, the media engine for early-stage startups. We help founders turn launches, product updates, and what they're learning into media they own. We've raised $7 million from investors including USV and Coinbase Ventures, and in 2024 we acquired Mirror.`,
     `Before that, I led anti-abuse and privacy engineering teams at Google and helped build Coinbase's payments infrastructure. I also angel invest in early-stage startups like ${link('Farcaster', 'https://farcaster.xyz')}, ${link('Daimo', 'https://daimo.com')}, and ${link('Layer3', 'https://layer3.xyz')}, and in a few venture funds that do the same.`,
-    `On the side I build small tools like ${projectLinks}. In my free time I enjoy ${link('photography', abs('/photography'))}, wine, cooking & cycling.`,
+    `On the side I build ${link('small tools', abs('/projects'))} like ${projectLinks}. In my free time I enjoy ${link('photography', abs('/photography'))}, wine, cooking, and cycling.`,
     articles.length > 0 &&
       [
         '## Writing',
         articles
-          .slice(0, 5)
+          .slice(0, 3)
           .map((post) => `- ${link(post.title, abs(post.link))}, ${year(post.isoDate)}`)
           .join('\n'),
-        link('All posts', abs('/writing')),
+        link(`All ${articles.length} posts`, abs('/writing')),
       ].join('\n\n'),
+    [
+      '## Projects',
+      projects.map((project) => `- ${link(project.name, project.href)}: ${project.summary}`).join('\n'),
+      link('Projects & press', abs('/projects')),
+    ].join('\n\n'),
     [
       '## Work',
       work
@@ -40,7 +45,7 @@ export const GET: APIRoute = async () => {
             `- ${link(role.company, abs(`/projects#${anchor(role.company)}`))}: ${role.summary} · ${tenure(role)}`,
         )
         .join('\n'),
-      link('Projects & work', abs('/projects')),
+      link('Full history', abs('/projects#work')),
     ].join('\n\n'),
   )
 }

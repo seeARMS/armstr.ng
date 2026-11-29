@@ -19,12 +19,15 @@ const wash = p.tint ? `--th: ${p.tint.hue}; --tc: ${p.tint.chroma}` : undefined
   class="thumb"
   type="button"
   data-photo
+  data-id={p.name}
   data-full={p.full}
   data-w={p.image.width}
   data-h={p.image.height}
   data-caption={p.caption ?? ''}
+  data-note={p.note ?? ''}
   data-date={p.date ?? ''}
   data-place={p.place?.label ?? ''}
+  data-place-slug={p.place?.slug ?? ''}
   data-chips={p.chips.join('|')}
   data-tint={p.tint ? `${p.tint.hue} ${p.tint.chroma}` : undefined}
   data-night={p.night ? '' : undefined}
@@ -59,6 +62,12 @@ const wash = p.tint ? `--th: ${p.tint.hue}; --tc: ${p.tint.chroma}` : undefined
 
   :global(.dark) .thumb {
     --tl: 0.265;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not(.light)) .thumb {
+      --tl: 0.265;
+    }
   }
 
   .thumb :global(img) {

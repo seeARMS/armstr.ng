@@ -4,12 +4,12 @@ export const prerender = true
 import Layout from '@/layouts/Layout.astro'
 import PostList from '@/components/PostList.astro'
 import SubscribeForm from '@/components/SubscribeForm.astro'
-import { getColinArticles } from '@/lib/getAllArticles'
-import { year } from '@/lib/format'
+import { getColinArticles, getSubscriberCount } from '@/lib/getAllArticles'
+import { subscribeNote, year } from '@/lib/format'
 import { blog, breadcrumbs } from '@/lib/schema'
 
 // The Markdown version of this page (writing.md.ts) repeats its copy; change both.
-const articles = await getColinArticles()
+const [articles, subscribers] = await Promise.all([getColinArticles(), getSubscriberCount()])
 const since = articles.length ? year(articles[articles.length - 1].isoDate) : ''
 ---
 
@@ -17,14 +17,14 @@ const since = articles.length ? year(articles[articles.length - 1].isoDate) : ''
   title="Writing on startups, product & engineering"
   description="Essays by Colin Armstrong, founder of Paragraph, on startups, product, engineering, and the open web. Subscribe to get new posts by email."
   image="/og/writing.jpg"
+  imageAlt="Writing by Colin Armstrong"
   schema={[blog(articles), breadcrumbs([{ name: 'Writing', path: '/writing' }])]}
 >
   <div class="container">
     <header class="page-head">
       <h1>Writing</h1>
       <p class="summary">
-        Thoughts on startups, product, engineering, and whatever else is on my mind. If you'd like to follow along,
-        drop your email below.
+        Essays on startups, product, and engineering. {subscribeNote(subscribers)}
       </p>
       <div class="subscribe">
         <SubscribeForm size="lg" />
@@ -38,7 +38,7 @@ const since = articles.length ? year(articles[articles.length - 1].isoDate) : ''
             <h2 id="archive">Archive</h2>
             <span class="meta">{articles.length} posts since {since}</span>
           </div>
-          <PostList posts={articles} byYear />
+          <PostList posts={articles} byYear showSubtitles />
         </section>
       )
     }

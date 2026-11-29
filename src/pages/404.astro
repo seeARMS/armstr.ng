@@ -2,7 +2,9 @@
 export const prerender = true
 
 import Layout from '@/layouts/Layout.astro'
+import { collections, license } from '@/data/photos'
 import { getColinArticles } from '@/lib/getAllArticles'
+import { collectionKeys } from '@/lib/photos'
 
 // A wrong address, marked up the way an editor would: struck through with a
 // pen, and the right one written in beneath it when there's a likely match.
@@ -16,7 +18,12 @@ const pages = [
 
 // Everything a mistyped or old link might have meant.
 const articles = await getColinArticles({ includeUnlisted: true })
-const routes = [...pages, ...articles.map((a) => ({ path: a.link, title: a.title }))]
+const photoPages = [
+  ...collectionKeys.map((key) => ({ path: `/photography/${key}`, title: collections[key].title })),
+  { path: '/photography/map', title: 'Photography map' },
+  { path: license.page, title: 'Photo licensing' },
+]
+const routes = [...pages, ...photoPages, ...articles.map((a) => ({ path: a.link, title: a.title }))]
 ---
 
 <Layout title="Page not found" description="There's nothing at this address." noindex>

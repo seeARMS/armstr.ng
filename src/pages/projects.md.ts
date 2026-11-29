@@ -12,9 +12,9 @@ export const GET: APIRoute = () => {
 
   return markdown(
     frontMatter({
-      title: 'Projects, work and press – Colin Armstrong',
+      title: 'Projects, work & press – Colin Armstrong',
       description:
-        "Colin Armstrong's side projects (Appears, heade.rs, Draftside, Council), his work at Paragraph, Mirror, Google and Coinbase, and his podcast and press appearances.",
+        'Side projects built by Colin Armstrong (Appears, heade.rs, Draftside, Council), his work at Paragraph, Mirror, Google, and Coinbase, plus podcasts and press.',
       url: abs('/projects'),
     }),
     '# Projects & Work',
@@ -28,7 +28,7 @@ export const GET: APIRoute = () => {
     ].join('\n\n'),
     [
       '## Work',
-      `Since ${since}. Selected roles where I worked on payments, anti-abuse, privacy, and systems that reached large numbers of people.`,
+      `Since ${since}. Building publishing infrastructure for startups, and previously anti-abuse, privacy, and payments systems at scale.`,
       ...work.map((role) =>
         [
           `### ${role.company}`,

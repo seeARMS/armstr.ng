@@ -91,11 +91,21 @@ const rows = roles.map((role) => ({
 <script>
   const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
-  // The current job's mark draws itself once the list is in view.
+  // The current job's mark draws itself once the row is in view.
   for (const list of document.querySelectorAll<HTMLElement>('[data-work]')) {
-    const strokes = [...list.querySelectorAll<SVGPathElement>('[data-current] .mark svg path')]
-    if (!strokes.length || calm.matches || !('IntersectionObserver' in window)) continue
+    const current = list.querySelector<HTMLElement>('[data-current]')
+    const strokes = [...(current?.querySelectorAll<SVGPathElement>('.mark svg path') ?? [])]
+    if (!current || !strokes.length || calm.matches || !('IntersectionObserver' in window)) continue
     const lengths = strokes.map((p) => p.getTotalLength())
+    const draw = () =>
+      strokes.forEach((p, i) =>
+        p.animate([{ strokeDashoffset: lengths[i] }, { strokeDashoffset: 0 }], {
+          duration: 650,
+          delay: 180 + i * 200,
+          easing: 'cubic-bezier(0.5, 0, 0.2, 1)',
+          fill: 'forwards',
+        }),
+      )
     strokes.forEach((p, i) => {
       p.style.strokeDasharray = String(lengths[i])
       p.style.strokeDashoffset = String(lengths[i])
@@ -104,18 +114,11 @@ const rows = roles.map((role) => ({
       ([entry]) => {
         if (!entry.isIntersecting) return
         io.disconnect()
-        strokes.forEach((p, i) =>
-          p.animate([{ strokeDashoffset: lengths[i] }, { strokeDashoffset: 0 }], {
-            duration: 650,
-            delay: 250 + i * 220,
-            easing: 'cubic-bezier(0.5, 0, 0.2, 1)',
-            fill: 'forwards',
-          }),
-        )
+        draw()
       },
-      { threshold: 0.6 },
+      { threshold: 0.1 },
     )
-    io.observe(list)
+    io.observe(current)
   }
 
   // Rows that open: one click each, and a link like /projects#google opens
@@ -287,6 +290,11 @@ const rows = roles.map((role) => ({
     .text {
       padding-left: 36px;
       font-size: 17px;
+    }
+  }
+  @media print {
+    [data-current] .mark :global(svg path) {
+      stroke-dashoffset: 0 !important;
     }
   }
 </style>

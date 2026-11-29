@@ -54,6 +54,7 @@ export default {
         // Accept, because Safari prefetches pages with fetch() (Accept: */*)
         // and wouldn't reuse the prefetched page for the click that follows.
         if (source.negotiated) headers.set('cache-control', 'no-store')
+        else headers.set('x-robots-tag', 'noindex')
         return new Response(request.method === 'HEAD' ? null : file.body, { headers })
       }
     }

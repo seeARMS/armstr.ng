@@ -21,7 +21,9 @@ export const headingSlug = (text: string) =>
  */
 export function headingIds(html: string): string {
   const used = new Set([...TAKEN, ...[...html.matchAll(/\sid="([^"]*)"/g)].map((m) => m[1])])
-  return html.replace(/<(h[1-6])(\s[^>]*)?>([\s\S]*?)<\/\1>/gi, (match, tag: string, attrs = '', inner: string) => {
+  // The page's own title is the single <h1>; demote any <h1> inside post body HTML to <h2>.
+  const normalized = html.replace(/<(\/?)h1(\b[^>]*)>/gi, '<$1h2$2>')
+  return normalized.replace(/<(h[1-6])(\s[^>]*)?>([\s\S]*?)<\/\1>/gi, (match, tag: string, attrs = '', inner: string) => {
     if (/\sid=/i.test(attrs)) return match
     const text = decode(inner.replace(/<[^>]+>/g, '')).trim()
     if (!text) return match

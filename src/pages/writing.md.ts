@@ -20,7 +20,7 @@ export const GET: APIRoute = async () => {
       url: abs('/writing'),
     }),
     '# Writing',
-    `Thoughts on startups, product, engineering, and whatever else is on my mind. If you'd like to follow along, subscribe by email at ${abs('/writing')} or follow the ${link('RSS feed', abs('/feed.xml'))}.`,
+    `Essays on startups, product, and engineering. Subscribe by email at ${abs('/writing')} or follow the ${link('RSS feed', abs('/feed.xml'))}.`,
     articles.length > 0 &&
       [
         '## Archive',

@@ -10,7 +10,7 @@ import PhotoLicense from '@/components/PhotoLicense.astro'
 import { collections, type Collection } from '@/data/photos'
 import { person } from '@/data/profile'
 import Layout from '@/layouts/Layout.astro'
-import { collectionKeys, getPhotos, mainCamera } from '@/lib/photos'
+import { collectionKeys, getPhotos, mainCamera, tabCounts } from '@/lib/photos'
 import { breadcrumbs, imageGallery } from '@/lib/schema'
 
 export function getStaticPaths() {
@@ -21,6 +21,7 @@ const key = Astro.params.collection as Collection
 const collection = collections[key]
 const path = `/photography/${key}`
 const all = await getPhotos()
+const counts = tabCounts(all)
 const photos = all.filter((p) => p.collection === key)
 ---
 
@@ -40,7 +41,7 @@ const photos = all.filter((p) => p.collection === key)
   ]}
 >
   <div class="container wide">
-    <PhotoHead current={key} camera={mainCamera(all)}>{collection.summary}</PhotoHead>
+    <PhotoHead current={key} camera={mainCamera(all)} counts={counts}>{collection.summary}</PhotoHead>
     <PhotoGrid photos={photos} />
     <PhotoLicense />
   </div>

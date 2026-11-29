@@ -64,3 +64,9 @@ export const POST: APIRoute = async ({ request }) => {
 
   return json({ success: true })
 }
+
+export const ALL: APIRoute = () =>
+  new Response(JSON.stringify({ error: 'Method not allowed.' }), {
+    status: 405,
+    headers: { 'Content-Type': 'application/json', Allow: 'POST' },
+  })

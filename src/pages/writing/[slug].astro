@@ -4,7 +4,9 @@ export const prerender = true
 import Layout from '@/layouts/Layout.astro'
 import PageToc from '@/components/PageToc.astro'
 import PostList from '@/components/PostList.astro'
+import ShareMenu from '@/components/ShareMenu.astro'
 import SubscribeForm from '@/components/SubscribeForm.astro'
+import { person } from '@/data/profile'
 import { getColinArticlesWithContent, getSubscriberCount } from '@/lib/getAllArticles'
 import { longDate, postDescription, readingTime, subscribeNote } from '@/lib/format'
 import { blogPosting, breadcrumbs } from '@/lib/schema'
@@ -59,6 +61,7 @@ const schema = [
   title={title}
   description={description}
   image={image}
+  imageAlt={`${title} — Colin Armstrong`}
   type="article"
   publishedDate={isoDate}
   modifiedDate={updatedIso}
@@ -106,6 +109,12 @@ const schema = [
         <p class="empty">This post's text couldn't be loaded when the site was built.</p>
       )
     }
+    <footer class="post-foot">
+      <p class="post-reply">
+        Have thoughts? <a class="link" href={`mailto:${person.email}?subject=${encodeURIComponent(`Re: ${title}`)}`}>Email me</a>{discussion ? <> or join the discussion on <a class="link" href={discussion.url} rel="noopener">{discussion.site}</a>.</> : '.'}
+      </p>
+      <ShareMenu title={title} path={path} />
+    </footer>
     <p class="print-source">Colin Armstrong · {new URL(path, Astro.site).href}</p>
   </article>
 
@@ -528,13 +537,30 @@ const schema = [
     color: var(--ink-2);
   }
 
+  .post-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+    margin-top: 56px;
+    padding-top: 22px;
+    border-top: 1px solid var(--line);
+    color: var(--ink-2);
+    font-size: 17px;
+  }
+
+  .post-reply {
+    flex: 1 1 260px;
+  }
+
   .after {
     display: grid;
     /* Never wider than the column: an auto track would grow to the subscribe
        field's natural width and push the page sideways on phones. */
     grid-template-columns: minmax(0, 1fr);
     gap: 72px;
-    margin-top: 88px;
+    margin-top: 64px;
   }
 
   .follow {
@@ -587,6 +613,12 @@ const schema = [
 
     .body {
       margin-top: 36px;
+    }
+  }
+
+  @media print {
+    .post-foot {
+      display: none;
     }
   }
 </style>

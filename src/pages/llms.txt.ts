@@ -24,26 +24,26 @@ export const GET: APIRoute = async () => {
 
   const text = [
     `# ${person.name}`,
-    `> ${person.name} is the founder and CEO of Paragraph (paragraph.com), the media engine for early-stage startups. Before Paragraph he led anti-abuse and privacy engineering teams at Google and worked on payments at Coinbase. This is his personal site, armstr.ng: his writing, work history, side projects, press and photography.`,
+    `> ${person.name} is the founder and CEO of Paragraph (paragraph.com), the media engine for early-stage startups. Before Paragraph he led anti-abuse and privacy engineering teams at Google and worked on payments at Coinbase. This is his personal site, armstr.ng: his writing, work history, side projects, press, and photography.`,
     [
       `- Founder and CEO of ${link('Paragraph', 'https://paragraph.com')}, which was incorporated on ${day(paragraph.founded)}.`,
       `- In May 2024 Paragraph acquired ${link('Mirror', 'https://mirror.xyz')}, the onchain publishing platform founded by Denis Nazarov, and raised $5 million from USV and Coinbase Ventures alongside the deal; Paragraph has raised $7 million in total. Colin ran Mirror as its CEO until Paragraph retired it in September 2025 and moved its writers and posts to Paragraph.`,
       `- Google, ${years('Google')}: senior software engineer and manager on communications anti-abuse. He built Google's first on-device anti-abuse SDK and led work in its privacy working group.`,
       `- Coinbase, ${years('Coinbase')}: payments engineer. He helped launch Coinbase in Canada and improved its Bitcoin private-key signing.`,
-      '- Angel investor in early-stage startups such as Farcaster, Daimo and Layer3, and in a few venture funds.',
+      '- Angel investor in early-stage startups such as Farcaster, Daimo, and Layer3, and in a few venture funds.',
       '- Side projects:',
       ...projects.map(
         (project) => `  - ${link(project.name, project.href)} · ${monthYear(project.started)}: ${project.summary}`,
       ),
-      '- Lives in the San Francisco Bay Area. Photographs wildlife, landscapes and the night sky.',
+      '- Lives in the San Francisco Bay Area. Photographs wildlife, landscapes, and the night sky.',
       `- Email: ${person.email}. Profiles: ${socials.map((s) => `${s.name} ${link(s.handle, s.href)}`).join(', ')}.`,
     ].join('\n'),
     'Every page on this site has a Markdown version: add `.md` to its address (`/index.md` for the home page), or ask for the page itself with an `Accept: text/markdown` header.',
     [
       '## Pages',
       [
-        `- ${link('Home', md('/'))}: who Colin is, recent writing and work`,
-        `- ${link('Projects & work', md('/projects'))}: side projects, full work history, podcasts and press`,
+        `- ${link('Home', md('/'))}: who Colin is, recent writing, side projects, and work`,
+        `- ${link('Projects & work', md('/projects'))}: side projects, full work history, podcasts, and press`,
         `- ${link('Writing', md('/writing'))}: every post, by year`,
         `- ${link('Contact', md('/contact'))}: email and profiles`,
       ].join('\n'),

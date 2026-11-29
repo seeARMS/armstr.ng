@@ -10,12 +10,23 @@ import { breadcrumbs, projectList } from '@/lib/schema'
 
 // The Markdown version of this page (projects.md.ts) repeats its copy; change both.
 const since = Math.min(...work.map((role) => role.from))
+const recentAppearances = appearances.filter((a) => a.date >= '2024')
+const earlierAppearances = appearances.filter((a) => a.date < '2024')
+const earlierYears = earlierAppearances.map((a) => a.date.slice(0, 4))
+const earlierSpan =
+  earlierYears.length > 0
+    ? earlierYears.at(-1) === earlierYears[0]
+      ? earlierYears[0]
+      : `${earlierYears.at(-1)}–${earlierYears[0]}`
+    : ''
 const out = 'M5 11 11 5M6 5h5v5'
 ---
 
 <Layout
-  title="Projects, work and press"
-  description="Colin Armstrong's side projects (Appears, heade.rs, Draftside, Council), his work at Paragraph, Mirror, Google and Coinbase, and his podcast and press appearances."
+  title="Projects, work & press"
+  description="Side projects built by Colin Armstrong (Appears, heade.rs, Draftside, Council), his work at Paragraph, Mirror, Google, and Coinbase, plus podcasts and press."
+  image="/og/projects.jpg"
+  imageAlt="Projects & Work — Colin Armstrong"
   schema={[breadcrumbs([{ name: 'Projects & Work', path: '/projects' }]), projectList()]}
 >
   <div class="container">
@@ -79,8 +90,8 @@ const out = 'M5 11 11 5M6 5h5v5'
         <span class="meta">Since {since}</span>
       </div>
       <p class="lead">
-        Selected roles where I worked on payments, anti-abuse, privacy, and systems that reached large numbers of
-        people.
+        Building publishing infrastructure for startups, and previously anti-abuse, privacy, and payments systems at
+        scale.
       </p>
       <WorkList roles={work} variant="expand" />
     </section>
@@ -91,7 +102,7 @@ const out = 'M5 11 11 5M6 5h5v5'
       </div>
       <ol class="rows">
         {
-          appearances.map((a) => (
+          recentAppearances.map((a) => (
             <li>
               <a class="appearance" href={a.href} rel="noopener">
                 <span class="text">
@@ -108,15 +119,68 @@ const out = 'M5 11 11 5M6 5h5v5'
           ))
         }
       </ol>
+      {
+        earlierAppearances.length > 0 && (
+          <div class="earlier" data-earlier>
+            <button
+              class="earlier-toggle"
+              type="button"
+              aria-expanded="false"
+              aria-controls="earlier-press"
+              data-earlier-toggle
+            >
+              <span class="stroke">
+                Earlier ({earlierSpan}) · {earlierAppearances.length}
+              </span>
+              <span class="plus" aria-hidden="true" />
+            </button>
+            <div class="earlier-panel" id="earlier-press" data-earlier-panel>
+              <div class="earlier-clip">
+                <ol class="rows">
+                  {earlierAppearances.map((a) => (
+                    <li>
+                      <a class="appearance" href={a.href} rel="noopener">
+                        <span class="text">
+                          <span class="title">
+                            <span class="stroke">{a.title}</span>
+                          </span>
+                          <span class="where">{venue(a)}</span>
+                        </span>
+                        <time class="date" datetime={a.date}>
+                          {monthYear(a.date)}
+                        </time>
+                      </a>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </div>
+          </div>
+        )
+      }
     </section>
   </div>
 </Layout>
+
+<script>
+  const earlier = document.querySelector<HTMLElement>('[data-earlier]')
+  const toggle = earlier?.querySelector<HTMLButtonElement>('[data-earlier-toggle]')
+  const panel = earlier?.querySelector<HTMLElement>('[data-earlier-panel]')
+  if (earlier && toggle && panel) {
+    panel.inert = true
+    toggle.addEventListener('click', () => {
+      const open = earlier.toggleAttribute('data-open')
+      toggle.setAttribute('aria-expanded', String(open))
+      panel.inert = !open
+    })
+  }
+</script>
 
 <style>
   .project {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 20px;
     padding: 16px 0;
   }
 
@@ -213,6 +277,112 @@ const out = 'M5 11 11 5M6 5h5v5'
     margin-left: auto;
     color: var(--ink-3);
     font-size: 16px;
+  }
+
+  .earlier {
+    border-top: 1px solid var(--line);
+  }
+
+  .earlier-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 13px 0;
+    border: 0;
+    background: none;
+    color: var(--ink-2);
+    font: inherit;
+    font-size: 16.5px;
+    text-align: left;
+    cursor: pointer;
+    transition: color 140ms;
+  }
+
+  .earlier-toggle:hover,
+  .earlier-toggle:focus-visible {
+    color: var(--ink);
+  }
+
+  .earlier-toggle:hover .stroke,
+  .earlier-toggle:focus-visible .stroke {
+    background-position: left bottom;
+    background-size: 100% 1px;
+    color: var(--blue);
+  }
+
+  .earlier-toggle:focus-visible {
+    outline: none;
+  }
+
+  .plus {
+    position: relative;
+    flex: none;
+    width: 11px;
+    height: 11px;
+    color: var(--ink-3);
+    transition: color 160ms;
+  }
+
+  .plus::before,
+  .plus::after {
+    position: absolute;
+    top: 5px;
+    left: 0;
+    width: 100%;
+    height: 1px;
+    background: currentColor;
+    content: '';
+    transition: transform 280ms var(--ease);
+  }
+
+  .plus::after {
+    transform: rotate(90deg);
+  }
+
+  .earlier-toggle:hover .plus {
+    color: var(--ink);
+  }
+
+  .earlier[data-open] .plus::after {
+    transform: rotate(0deg);
+  }
+
+  @media (scripting: enabled) {
+    .earlier-panel {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 420ms var(--ease);
+    }
+
+    .earlier[data-open] .earlier-panel {
+      grid-template-rows: 1fr;
+    }
+  }
+
+  @media (scripting: none) {
+    .earlier-toggle {
+      display: none;
+    }
+  }
+
+  .earlier-clip {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .earlier-clip .rows {
+    border-top: 1px solid var(--line);
+  }
+
+  @media print {
+    .earlier-toggle {
+      display: none;
+    }
+
+    .earlier-panel {
+      grid-template-rows: 1fr;
+    }
   }
 
   @media (max-width: 639px) {

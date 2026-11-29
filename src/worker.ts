@@ -20,7 +20,7 @@ type Env = Handle[1] & {
 
 export default {
   /**
-   * Every minute (triggers.crons in wrangler.jsonc): when Paragraph's
+   * Every five minutes (triggers.crons in wrangler.jsonc): when Paragraph's
    * posts no longer match the ones the site was built from, start a build.
    * If a build is already queued, the deploy hook returns it instead of
    * queuing another.
@@ -54,6 +54,7 @@ export default {
         // Accept, because Safari prefetches pages with fetch() (Accept: */*)
         // and wouldn't reuse the prefetched page for the click that follows.
         if (source.negotiated) headers.set('cache-control', 'no-store')
+        else headers.set('x-robots-tag', 'noindex')
         return new Response(request.method === 'HEAD' ? null : file.body, { headers })
       }
     }

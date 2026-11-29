@@ -105,7 +105,7 @@ export const projects: Project[] = [
   },
   {
     name: 'Council',
-    summary: 'Puts Codex, Claude and Gemini on the same question and merges their best answers',
+    summary: 'Puts Codex, Claude, and Gemini on the same question and merges their best answers',
     href: 'https://council.armstr.ng',
     started: '2026-04',
     logo: '/council.svg',
@@ -134,7 +134,7 @@ export const work: Role[] = [
     logo: 'paragraph',
     details: [
       "Paragraph is the media engine for early-stage startups. We help founders turn launches, product updates, and what they're learning into media they own.",
-      'In 2024 we acquired Mirror and raised $5 million from USV and Coinbase Ventures. I lead product, engineering, and company-building.',
+      'In 2024 we acquired Mirror and raised $5 million from USV and Coinbase Ventures ($7 million total). I lead product, engineering, and company-building.',
     ],
   },
   {
@@ -145,7 +145,7 @@ export const work: Role[] = [
     summary: 'CEO, via acquisition',
     logo: '/mirror.webp',
     details: [
-      'In May 2024, Paragraph acquired Mirror, the onchain publishing platform founded by Denis Nazarov, which had raised more than $10 million from a16z and USV. We raised $5 million from USV and Coinbase Ventures alongside the deal.',
+      'In May 2024, Paragraph acquired Mirror, the onchain publishing platform founded by Denis Nazarov, which had raised more than $10 million from a16z and USV.',
       'We ran Mirror next to Paragraph, with nothing changing for its writers. In September 2025 we retired it and moved every Mirror writer and post to Paragraph.',
     ],
   },
@@ -273,7 +273,7 @@ export const appearances: Appearance[] = [
   },
   {
     outlet: 'Web3 Talks',
-    title: '#38: How Paragraph combined web2 and web3 to build a Substack alternative',
+    title: 'How Paragraph combined web2 and web3 to build a Substack alternative',
     href: 'https://listen.style/p/01grfnkjj5ypb47k8wxkdy1j09/01grfnkjkp8fpdj5p1czsbgz1b',
     date: '2023-01',
     kind: 'Podcast',

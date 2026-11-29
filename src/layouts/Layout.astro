@@ -12,6 +12,9 @@ interface Props {
   title?: string
   description?: string
   image?: string
+  imageWidth?: number
+  imageHeight?: number
+  imageAlt?: string
   type?: 'website' | 'article'
   publishedDate?: string
   modifiedDate?: string
@@ -26,6 +29,9 @@ const {
   title,
   description = person.description,
   image,
+  imageWidth,
+  imageHeight,
+  imageAlt,
   type = 'website',
   publishedDate,
   modifiedDate,
@@ -43,10 +49,19 @@ const canonicalUrl = new URL(path, Astro.site).href
 // The page's Markdown version, for agents (src/pages/*.md.ts, served by src/worker.ts).
 const markdownPath = path === '/' ? '/index.md' : `${path}.md`
 
-const imageUrl = new URL(image || '/og/home.jpg', Astro.site).href
-// Pages that share the home card also get its video (scripts/generate-og-video.mjs),
+const imagePath = image || '/og/home.jpg'
+const imageUrl = new URL(imagePath, Astro.site).href
+const knownDims = imagePath.startsWith('/og/')
+  ? { width: 1200, height: 630 }
+  : imagePath.startsWith('/photos/')
+    ? { width: 1200, height: 800 }
+    : undefined
+const ogImageWidth = imageWidth ?? knownDims?.width
+const ogImageHeight = imageHeight ?? knownDims?.height
+const shareAlt = imageAlt || pageTitle
+// Only the home page carries the share video (scripts/generate-og-video.mjs),
 // which iMessage plays in place of the still.
-const videoUrl = imageUrl.endsWith('/og/home.jpg') ? new URL('/video/home.mp4', Astro.site).href : undefined
+const videoUrl = path === '/' ? new URL('/video/home.mp4', Astro.site).href : undefined
 
 const graph = schema.length ? JSON.stringify({ '@context': 'https://schema.org', '@graph': schema }) : undefined
 ---
@@ -55,6 +70,7 @@ const graph = schema.length ? JSON.stringify({ '@context': 'https://schema.org',
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
     <title>{pageTitle}</title>
     <meta name="description" content={description} />
     <meta name="author" content={person.name} />
@@ -64,6 +80,7 @@ const graph = schema.length ? JSON.stringify({ '@context': 'https://schema.org',
     {!noindex && <link rel="alternate" type="text/markdown" href={markdownPath} />}
     <link rel="describedby" href="/llms.txt" />
     <link rel="icon" href="/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="alternate" type="application/rss+xml" title="Colin Armstrong" href="/feed.xml" />
     <meta name="theme-color" content="#fbfbfc" />
@@ -76,6 +93,9 @@ const graph = schema.length ? JSON.stringify({ '@context': 'https://schema.org',
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonicalUrl} />
     <meta property="og:image" content={imageUrl} />
+    {ogImageWidth && <meta property="og:image:width" content={String(ogImageWidth)} />}
+    {ogImageHeight && <meta property="og:image:height" content={String(ogImageHeight)} />}
+    <meta property="og:image:alt" content={shareAlt} />
     {
       videoUrl && (
         <>
@@ -99,6 +119,7 @@ const graph = schema.length ? JSON.stringify({ '@context': 'https://schema.org',
     <meta name="twitter:title" content={pageTitle} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={imageUrl} />
+    <meta name="twitter:image:alt" content={shareAlt} />
 
     <!-- Structured data: one connected graph per page (src/lib/schema.ts) -->
     {graph && <script type="application/ld+json" set:html={graph} />}
@@ -189,10 +210,13 @@ const graph = schema.length ? JSON.stringify({ '@context': 'https://schema.org',
       ;(() => {
         const root = document.documentElement
         const media = matchMedia('(prefers-color-scheme: dark)')
+        const schemeMeta = document.querySelector('meta[name="color-scheme"]')
+        const themeMeta = document.querySelector('meta[name="theme-color"]')
         let memory = null
         const read = () => {
           try {
-            return localStorage.getItem('theme')
+            const v = localStorage.getItem('theme')
+            return v === 'light' || v === 'dark' ? v : null
           } catch {
             return memory
           }
@@ -200,17 +224,20 @@ const graph = schema.length ? JSON.stringify({ '@context': 'https://schema.org',
         const write = (value) => {
           memory = value
           try {
-            localStorage.setItem('theme', value)
+            if (value) localStorage.setItem('theme', value)
+            else localStorage.removeItem('theme')
           } catch {}
         }
 
         const apply = () => {
           const saved = read()
           const dark = saved === 'dark' || (!saved && media.matches)
+          if (schemeMeta) schemeMeta.content = saved ?? 'light dark'
           root.classList.toggle('dark', dark)
-          document
-            .querySelector('meta[name="theme-color"]')
-            ?.setAttribute('content', dark ? '#171716' : '#fbfbfc')
+          root.classList.toggle('light', saved === 'light')
+          themeMeta?.setAttribute('content', dark ? '#171716' : '#fbfbfc')
+          const btn = document.querySelector('[data-theme-toggle]')
+          if (btn) btn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode')
         }
 
         // Swap every color at once, rather than each element easing on its own.
@@ -224,15 +251,21 @@ const graph = schema.length ? JSON.stringify({ '@context': 'https://schema.org',
 
         apply()
         media.addEventListener('change', applyQuietly)
+        // Stay in sync when another tab toggles the theme.
+        addEventListener('storage', (e) => {
+          if (e.key === 'theme' || e.key === null) applyQuietly()
+        })
         // A page Chrome prerendered (see prefetch in astro.config.mjs) may have
         // been drawn before the theme last changed, so look again once shown.
         document.addEventListener('prerenderingchange', applyQuietly)
 
-        // The new theme spreads out from the toggle like ink into paper. The
-        // circle is set in percentages of the page, which hold however the
-        // snapshot is scaled (a percentage radius is of the diagonal over √2).
+        // The new theme spreads out from the toggle like ink into paper. When
+        // the new choice matches the OS preference, drop the stored override so
+        // the site follows the system again.
         window.toggleDarkMode = (from) => {
-          write(root.classList.contains('dark') ? 'light' : 'dark')
+          const target = root.classList.contains('dark') ? 'light' : 'dark'
+          const system = media.matches ? 'dark' : 'light'
+          write(target === system ? null : target)
           const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
           if (!document.startViewTransition || calm) return applyQuietly()
           const box = from?.getBoundingClientRect?.()

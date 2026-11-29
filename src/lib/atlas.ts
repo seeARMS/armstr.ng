@@ -16,7 +16,7 @@ const W = 1000
 const NORTH = 84
 const SOUTH = -57
 /** The least room between two places' dots, in the drawing's units. */
-const SPACE = 15
+const SPACE = 20
 /** The inset, in the drawing's units, measured from its bottom-left corner. */
 const INSET = { left: 16, bottom: 14, width: 210, height: 170 }
 
@@ -101,10 +101,23 @@ export function drawAtlas<P extends AtlasPlace>(places: P[]) {
     h: Math.max(...ys) - Math.min(...ys),
   }
 
+  // A quiet dashed connector from California's locator box down to the inset.
+  const leaderX = locator.x + locator.w / 2
+  const leader = {
+    x1: leaderX,
+    y1: locator.y + locator.h,
+    x2: Math.min(box.x + box.w - 24, Math.max(box.x + 24, leaderX)),
+    y2: box.y,
+  }
+
   // Places a few miles apart would sit on top of each other (Algonquin and
   // the Kawartha Lakes, Panama City and Gamboa), so ease any that close apart
   // until each can be pointed at on its own.
   const at = places.map((p) => [...(p.inset ? zoom : world)([p.lon, p.lat])!] as [number, number])
+  const clampInset = (pt: [number, number]): [number, number] => [
+    Math.min(box.x + box.w - 14, Math.max(box.x + 14, pt[0])),
+    Math.min(box.y + box.h - 14, Math.max(box.y + 14, pt[1])),
+  ]
   for (let round = 0; round < 60; round++) {
     for (let i = 0; i < at.length; i++) {
       for (let j = i + 1; j < at.length; j++) {
@@ -117,6 +130,10 @@ export function drawAtlas<P extends AtlasPlace>(places: P[]) {
         const push = (SPACE - d) / 2
         at[i] = [at[i][0] - ux * push, at[i][1] - uy * push]
         at[j] = [at[j][0] + ux * push, at[j][1] + uy * push]
+        if (places[i].inset) {
+          at[i] = clampInset(at[i])
+          at[j] = clampInset(at[j])
+        }
       }
     }
   }
@@ -128,6 +145,7 @@ export function drawAtlas<P extends AtlasPlace>(places: P[]) {
     coasts,
     inset: { ...box, coasts: insetCoasts },
     locator,
+    leader,
     pins,
   }
 }

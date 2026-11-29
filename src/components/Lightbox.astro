@@ -4,7 +4,7 @@
 // it once.
 ---
 
-<div class="lightbox" role="dialog" aria-modal="true" aria-label="Photo viewer" data-lightbox inert>
+<div class="lightbox" role="dialog" aria-modal="true" aria-label="Photo viewer" tabindex="-1" data-lightbox inert>
   <div class="frost" data-frost></div>
   <img class="lb-img" data-lb-img alt="" draggable="false" hidden />
   <img class="lb-img" data-lb-img alt="" draggable="false" hidden />
@@ -15,8 +15,16 @@
   </button>
   <div class="lb-bar" data-lb-bar>
     <div class="lb-info" aria-live="polite">
-      <p class="lb-title"><span data-lb-caption></span><span class="faint" data-lb-date></span></p>
-      <p class="lb-settings" data-lb-chips></p>
+      <p class="lb-title">
+        <span data-lb-caption></span>
+        <span class="faint lb-meta">
+          <span data-lb-date></span><span data-lb-sep hidden> · </span><a class="link lb-place" href="/photography/map" data-lb-place hidden></a>
+        </span>
+      </p>
+      <p class="lb-note" data-lb-note></p>
+      <p class="lb-settings">
+        <span data-lb-chips></span><span data-lb-lic-sep hidden> · </span><a class="link lb-license" href="/photography/license">CC BY-NC 4.0</a>
+      </p>
     </div>
     <div class="lb-nav">
       <button class="btn square" type="button" aria-label="Previous photo" data-lb-prev>
@@ -58,7 +66,11 @@
   const counter = lightbox.querySelector<HTMLElement>('[data-lb-counter]')!
   const captionEl = lightbox.querySelector<HTMLElement>('[data-lb-caption]')!
   const dateEl = lightbox.querySelector<HTMLElement>('[data-lb-date]')!
+  const sepEl = lightbox.querySelector<HTMLElement>('[data-lb-sep]')!
+  const placeEl = lightbox.querySelector<HTMLAnchorElement>('[data-lb-place]')!
+  const noteEl = lightbox.querySelector<HTMLElement>('[data-lb-note]')!
   const chipsEl = lightbox.querySelector<HTMLElement>('[data-lb-chips]')!
+  const licSepEl = lightbox.querySelector<HTMLElement>('[data-lb-lic-sep]')!
   const closeBtn = lightbox.querySelector<HTMLButtonElement>('[data-lb-close]')!
   // Two images take turns: one shows the photo, the other slides in with the
   // next one, so a swipe can bring the neighbor along with your finger.
@@ -71,19 +83,6 @@
       if (el !== lightbox && el.tagName !== 'SCRIPT') (el as HTMLElement).inert = inert
     }
   }
-
-  // Warm up the backdrop blur so the first open isn't a cold start.
-  requestAnimationFrame(() => {
-    lightbox.dataset.visible = ''
-    frost.style.transition = 'none'
-    frost.style.opacity = '0.001'
-    frost.getBoundingClientRect()
-    requestAnimationFrame(() => {
-      frost.style.opacity = ''
-      if (!isOpen) delete lightbox.dataset.visible
-      requestAnimationFrame(() => (frost.style.transition = ''))
-    })
-  })
 
   const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)'
   // Space between two photos as they slide past each other.
@@ -200,13 +199,41 @@
     frost.style.setProperty('--tint-c', String(Math.min(c * 0.7, 0.04)))
   }
 
+  function syncUrl(id?: string) {
+    try {
+      const url = new URL(location.href)
+      if (id) url.searchParams.set('photo', id)
+      else url.searchParams.delete('photo')
+      history.replaceState(history.state, '', url)
+    } catch {}
+  }
+
   function describe(i: number) {
     const t = thumbs[i]
     tint(i)
     counter.textContent = `${i + 1} / ${thumbs.length}`
     captionEl.textContent = t.dataset.caption ?? ''
-    dateEl.textContent = [t.dataset.date, t.dataset.place].filter(Boolean).join(' · ')
-    chipsEl.textContent = t.dataset.chips ? t.dataset.chips.split('|').join(', ') : ''
+    const date = t.dataset.date ?? ''
+    const place = t.dataset.place ?? ''
+    const slug = t.dataset.placeSlug ?? ''
+    dateEl.textContent = date
+    sepEl.hidden = !(date && place)
+    if (place && slug) {
+      placeEl.textContent = place
+      placeEl.href = `/photography/map#${slug}`
+      placeEl.hidden = false
+    } else if (place) {
+      placeEl.textContent = place
+      placeEl.removeAttribute('href')
+      placeEl.hidden = false
+    } else {
+      placeEl.textContent = ''
+      placeEl.hidden = true
+    }
+    noteEl.textContent = t.dataset.note ?? ''
+    const chips = t.dataset.chips ? t.dataset.chips.split('|').join(', ') : ''
+    chipsEl.textContent = chips
+    licSepEl.hidden = !chips
   }
 
   function warmNeighbors() {
@@ -215,8 +242,8 @@
     warm(wrap(index - 1))
   }
 
-  function open(i: number) {
-    if (isOpen) return
+  function open(i: number, opts?: { keyboard?: boolean; instant?: boolean }) {
+    if (isOpen || i < 0 || i >= thumbs.length) return
     settle()
     isOpen = true
     index = i
@@ -227,6 +254,7 @@
     spare.hidden = true
     load(cur, i)
     describe(i)
+    syncUrl(thumbs[i].dataset.id)
     cur.hidden = false
     cur.style.transform = ''
     cur.style.opacity = ''
@@ -239,11 +267,14 @@
     document.body.style.overflow = 'hidden'
     bar.dataset.shown = ''
     closeBtn.dataset.shown = ''
-    closeBtn.focus({ preventScroll: true })
+    // Keep keyboard focus inside the dialog without flashing a focus ring on
+    // the close button when opened with a pointer.
+    if (opts?.keyboard) closeBtn.focus({ preventScroll: true })
+    else lightbox.focus({ preventScroll: true })
 
     // Grow out of the thumbnail (FLIP), rounding its corners as a thumbnail's.
     const rect = placed.get(cur)!
-    if (calm.matches) animate(cur, { opacity: [0, 1] }, 200)
+    if (calm.matches || opts?.instant || !box.width || !box.height) animate(cur, { opacity: [0, 1] }, 200)
     else {
       const radius = `${3 / (box.width / rect.width)}px`
       animate(cur, { transform: [flip(box, rect), 'none'], borderRadius: [radius, '6px'] }, 500)
@@ -255,6 +286,7 @@
     if (!isOpen) return
     settle()
     isOpen = false
+    syncUrl(undefined)
 
     // Hand the page back right away, not after the morph.
     delete lightbox.dataset.open
@@ -270,8 +302,8 @@
     const i = index
     const thumb = thumbs[i]
     const on = thumb.getBoundingClientRect()
-    if (on.bottom < 0 || on.top > innerHeight) thumb.scrollIntoView({ block: 'center', behavior: 'instant' })
-    else {
+    if (on.width && (on.bottom < 0 || on.top > innerHeight)) thumb.scrollIntoView({ block: 'center', behavior: 'instant' })
+    else if (on.width) {
       // Or, in a strip that scrolls sideways, one scrolled out of it.
       const strip = thumb.parentElement
       const s = strip?.getBoundingClientRect()
@@ -287,7 +319,7 @@
     const rect = placed.get(img)!
     const from = img.style.transform || 'none'
     let motion: Animation
-    if (calm.matches) {
+    if (calm.matches || !box.width || !box.height) {
       img.style.opacity = '0'
       motion = animate(img, { opacity: [1, 0] }, 200)
     } else {
@@ -335,6 +367,7 @@
     spare = out
     returnFocus = thumbs[next]
     describe(next)
+    syncUrl(thumbs[next].dataset.id)
 
     if (calm.matches) {
       out.style.transform = ''
@@ -388,7 +421,7 @@
   lightbox.addEventListener('pointerdown', (e) => {
     dragged = false
     if (!isOpen || drag || !e.isPrimary || e.button !== 0) return
-    if ((e.target as Element).closest('button')) return
+    if ((e.target as Element).closest('button, a')) return
     const at = { t: e.timeStamp, x: e.clientX, y: e.clientY }
     drag = { id: e.pointerId, x: at.x, y: at.y, dx: 0, dy: 0, axis: '', trail: [at] }
   })
@@ -485,7 +518,17 @@
     if (!thumb || isOpen) return
     const set = thumb.closest('[data-photo-set]') ?? document
     thumbs = Array.from(set.querySelectorAll<HTMLElement>('[data-photo]')).filter((t) => t.getClientRects().length > 0)
-    open(thumbs.indexOf(thumb))
+    open(thumbs.indexOf(thumb), { keyboard: e.detail === 0 })
+  })
+  placeEl.addEventListener('click', (e) => {
+    const href = placeEl.getAttribute('href')
+    if (!href) return
+    const target = new URL(href, location.href)
+    if (target.pathname === location.pathname && target.hash) {
+      e.preventDefault()
+      close()
+      location.hash = target.hash
+    }
   })
   frost.addEventListener('click', close)
   closeBtn.addEventListener('click', close)
@@ -500,6 +543,17 @@
     else return
     e.preventDefault()
   })
+
+  // Deep-link directly into a photo via ?photo=<id>.
+  const initialId = new URLSearchParams(location.search).get('photo')
+  if (initialId) {
+    const match = Array.from(document.querySelectorAll<HTMLElement>('[data-photo]')).find((el) => el.dataset.id === initialId)
+    if (match) {
+      const set = match.closest('[data-photo-set]') ?? document
+      thumbs = Array.from(set.querySelectorAll<HTMLElement>('[data-photo]'))
+      open(thumbs.indexOf(match), { instant: true })
+    }
+  }
 </script>
 
 <style>
@@ -519,6 +573,10 @@
     overscroll-behavior: contain;
     -webkit-user-select: none;
     user-select: none;
+  }
+
+  .lightbox:focus {
+    outline: none;
   }
 
   .lightbox[data-dragging] {
@@ -563,6 +621,12 @@
 
   :global(.dark) .frost {
     --tint-l: 0.215;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not(.light)) .frost {
+      --tint-l: 0.215;
+    }
   }
 
   .lightbox[data-open] .frost {
@@ -636,13 +700,23 @@
     font-style: normal;
   }
 
+  .lb-note {
+    color: var(--ink-prose);
+    font-size: 15.5px;
+    line-height: 1.45;
+  }
+
+  .lb-note:empty {
+    display: none;
+  }
+
   .lb-settings {
     color: var(--ink-2);
     font-size: 15.5px;
   }
 
-  .lb-settings:empty {
-    display: none;
+  .lb-license {
+    color: var(--ink-3);
   }
 
   .lb-nav {

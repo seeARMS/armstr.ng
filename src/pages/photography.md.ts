@@ -17,11 +17,11 @@ export const GET: APIRoute = async () => {
     frontMatter({
       title: 'Wildlife, landscape & astrophotography – Colin Armstrong',
       description:
-        'Photographs by Colin Armstrong: moose, birds, bobcats and howler monkeys, the Milky Way, Patagonia, Yosemite, Santorini and Big Sur, mostly shot on a Canon EOS R5.',
+        'Photographs by Colin Armstrong: moose, birds, bobcats, and howler monkeys, the Milky Way, Patagonia, Yosemite, Santorini, and Big Sur, mostly shot on a Canon EOS R5.',
       url: abs('/photography'),
     }),
     '# Photography',
-    `Wildlife, landscapes, the night sky and the odd abstract${camera ? `, mostly on a ${camera}` : ''}. Each photo below is followed by what it shows, and when, where and how it was taken.`,
+    `Wildlife, landscapes, the night sky, and the odd abstract${camera ? `, mostly on a ${camera}` : ''}. Each photo below is followed by what it shows, and when, where, and how it was taken.`,
     `By collection: ${collectionKeys.map((key) => `${link(collections[key].name, abs(`/photography/${key}.md`))} (${counts[key] ?? 0})`).join(', ')}. The ${link('map', abs('/photography/map.md'))} lists every place.`,
     photos.map((photo) => photoMarkdown(photo, abs)).join('\n'),
     licenseMarkdown(),

@@ -10,11 +10,12 @@
   --ink: #17181c;
   --ink-prose: #202227;
   --ink-2: #5c5f69;
-  --ink-3: #737782;
+  /* Darkened to pass WCAG 2.1 AA (4.88:1 on --bg, 5.04:1 on --surface). */
+  --ink-3: #6b6f7a;
   /* Ultramarine: links, the ink stroke under them, and anything that moves. */
   --blue: #2b3fd0;
   --blue-soft: rgb(43 63 208 / 0.08);
-  --blue-faint: rgb(43 63 208 / 0.28);
+  --blue-faint: rgb(43 63 208 / 0.36);
   --green: #0b7d3a;
   --red: #cf2530;
   --amber: #9a5700;
@@ -25,7 +26,29 @@
   --wide: 1120px;
   --gutter: 24px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-  color-scheme: light;
+  color-scheme: light dark;
+}
+
+/* Fallback for browsers without light-dark(), plus non-color tokens (--shadow). */
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --bg: #171716;
+    --surface: #1d1d1c;
+    --surface-2: #232322;
+    --line: #2d2d2b;
+    --line-strong: #3c3c39;
+    --ink: #e9e8e4;
+    --ink-prose: #dcdbd6;
+    --ink-2: #a09f9a;
+    --ink-3: #8a8984;
+    --blue: #9aa8ff;
+    --blue-soft: rgb(154 168 255 / 0.12);
+    --blue-faint: rgb(154 168 255 / 0.46);
+    --green: #45d07a;
+    --red: #ff6b70;
+    --amber: #f2a93b;
+    --shadow: none;
+  }
 }
 
 /* Dark mode follows the system until the toggle picks a side (see Layout). */
@@ -41,12 +64,43 @@
   --ink-3: #8a8984;
   --blue: #9aa8ff;
   --blue-soft: rgb(154 168 255 / 0.12);
-  --blue-faint: rgb(154 168 255 / 0.3);
+  --blue-faint: rgb(154 168 255 / 0.46);
   --green: #45d07a;
   --red: #ff6b70;
   --amber: #f2a93b;
   --shadow: none;
+}
+
+/* Reflect the <meta name="color-scheme"> override in CSS color-scheme so
+   light-dark() and native UI stay in sync even without JS-only classes. */
+:root:has(> head > meta[name='color-scheme'][content='dark']) {
   color-scheme: dark;
+  --shadow: none;
+}
+
+:root:has(> head > meta[name='color-scheme'][content='light']) {
+  color-scheme: light;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+}
+
+@supports (color: light-dark(white, black)) {
+  :root {
+    --bg: light-dark(#fbfbfc, #171716);
+    --surface: light-dark(#ffffff, #1d1d1c);
+    --surface-2: light-dark(#f2f3f6, #232322);
+    --line: light-dark(#e3e4e9, #2d2d2b);
+    --line-strong: light-dark(#d2d4dc, #3c3c39);
+    --ink: light-dark(#17181c, #e9e8e4);
+    --ink-prose: light-dark(#202227, #dcdbd6);
+    --ink-2: light-dark(#5c5f69, #a09f9a);
+    --ink-3: light-dark(#6b6f7a, #8a8984);
+    --blue: light-dark(#2b3fd0, #9aa8ff);
+    --blue-soft: light-dark(rgb(43 63 208 / 0.08), rgb(154 168 255 / 0.12));
+    --blue-faint: light-dark(rgb(43 63 208 / 0.36), rgb(154 168 255 / 0.46));
+    --green: light-dark(#0b7d3a, #45d07a);
+    --red: light-dark(#cf2530, #ff6b70);
+    --amber: light-dark(#9a5700, #f2a93b);
+  }
 }
 
 @media (max-width: 639px) {
@@ -911,7 +965,7 @@ a:hover .stroke {
     --blue: #2b3fd0;
     --green: #0b7d3a;
     --amber: #9a5700;
-    color-scheme: light;
+    color-scheme: light !important;
   }
 
   body {

@@ -6,35 +6,35 @@
 // assets.run_worker_first in wrangler.jsonc); everything else is served
 // straight from the static files.
 //
-// It also answers byte-range requests for the share video (see video), and
-// rebuilds the site when a post changes on Paragraph (see scheduled).
+// It also answers byte-range requests for the share video (see video), rebuilds
+// the site when a post changes on Paragraph, and tells search engines which
+// pages changed (see scheduled).
 import { handle } from '@astrojs/cloudflare/handler'
 import { getLiveContentVersion } from './lib/getAllArticles.js'
+import { submitChangedPages, type Store } from './lib/indexnow'
 import { prefersMarkdown } from './lib/negotiate'
 
 type Handle = Parameters<typeof handle>
 type Env = Handle[1] & {
   /** The Workers Builds deploy hook for main, set as a Worker secret. */
   DEPLOY_HOOK_URL?: string
+  /** The page hashes the cron last sent IndexNow (KV, see wrangler.jsonc). */
+  INDEXNOW?: Store
 }
 
 export default {
   /**
-   * Every five minutes (triggers.crons in wrangler.jsonc): when Paragraph's
-   * posts no longer match the ones the site was built from, start a build.
-   * If a build is already queued, the deploy hook returns it instead of
-   * queuing another.
+   * Every five minutes (triggers.crons in wrangler.jsonc): start a build when
+   * a post changed on Paragraph, and send IndexNow the pages this deployment
+   * changed. A failure in one doesn't stop the other.
    */
   async scheduled(_controller: unknown, env: Env) {
-    if (!env.DEPLOY_HOOK_URL) return
-    const [built, live] = await Promise.all([
-      env.ASSETS.fetch('https://armstr.ng/content-version.txt').then((res) => (res.ok ? res.text() : null)),
-      getLiveContentVersion(),
+    const results = await Promise.allSettled([
+      rebuildIfPostsChanged(env),
+      env.INDEXNOW && submitChangedPages(env.ASSETS, env.INDEXNOW),
     ])
-    if (built === live) return
-    const res = await fetch(env.DEPLOY_HOOK_URL, { method: 'POST' })
-    if (!res.ok) throw new Error(`The deploy hook answered ${res.status}`)
-    console.log('Posts changed on Paragraph; started a build')
+    const errors = results.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []))
+    if (errors.length) throw new AggregateError(errors, errors.map(String).join('; '))
   },
 
   async fetch(request: Request, env: Handle[1], ctx: Handle[2]) {
@@ -60,6 +60,23 @@ export default {
     }
     return reading ? page(request, env, ctx) : handle(request, env, ctx)
   },
+}
+
+/**
+ * When Paragraph's posts no longer match the ones the site was built from,
+ * start a build. If a build is already queued, the deploy hook returns it
+ * instead of queuing another.
+ */
+async function rebuildIfPostsChanged(env: Env) {
+  if (!env.DEPLOY_HOOK_URL) return
+  const [built, live] = await Promise.all([
+    env.ASSETS.fetch('https://armstr.ng/content-version.txt').then((res) => (res.ok ? res.text() : null)),
+    getLiveContentVersion(),
+  ])
+  if (built === live) return
+  const res = await fetch(env.DEPLOY_HOOK_URL, { method: 'POST' })
+  if (!res.ok) throw new Error(`The deploy hook answered ${res.status}`)
+  console.log('Posts changed on Paragraph; started a build')
 }
 
 /**

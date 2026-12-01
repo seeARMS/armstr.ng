@@ -4,6 +4,7 @@ import sitemap from '@astrojs/sitemap'
 import photoMeta from './scripts/photo-meta.mjs'
 import postImages from './scripts/post-images.mjs'
 import checkShareCards from './scripts/check-share-cards.mjs'
+import pageHashes from './scripts/page-hashes.mjs'
 import { getColinArticles } from './src/lib/getAllArticles.js'
 
 // When each dated page last changed, for the sitemap's lastmod: a post's last
@@ -51,6 +52,8 @@ export default defineConfig({
         return date ? { ...item, lastmod: date } : item
       },
     }),
+    // After sitemap(): it hashes the pages the sitemap lists, for IndexNow.
+    pageHashes(),
   ],
   adapter: cloudflare({
     imageService: 'compile',

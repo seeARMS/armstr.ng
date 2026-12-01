@@ -29,8 +29,11 @@
       "/contact.md"
     ]
   },
-  // Rebuild the site when a post changes on Paragraph (scheduled in src/worker.ts).
+  // Rebuild the site when a post changes on Paragraph, and send IndexNow the
+  // pages a deploy changed (scheduled in src/worker.ts).
   "triggers": { "crons": ["*/5 * * * *"] },
+  // The page hashes the cron last sent IndexNow (src/lib/indexnow.ts).
+  "kv_namespaces": [{ "binding": "INDEXNOW", "id": "cde826b5849247e0bbe4d6f5d347f54c" }],
   // Five subscribe attempts per visitor per minute (see src/pages/api/subscribe.ts).
   "ratelimits": [
     {

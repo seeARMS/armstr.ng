@@ -295,7 +295,7 @@ async function main() {
       slug: 'projects',
       markup: pageMarkup(face, {
         title: 'Projects & Work',
-        subtitle: 'Appears, heade.rs, Draftside, and Council — plus Paragraph, Google, and Coinbase.',
+        subtitle: 'Keystone, Appears, heade.rs, Draftside, and Council — plus Paragraph, Google, and Coinbase.',
         meta: 'armstr.ng/projects',
       }),
     },

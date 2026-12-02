@@ -14,7 +14,7 @@ export const GET: APIRoute = () => {
     frontMatter({
       title: 'Projects, work & press – Colin Armstrong',
       description:
-        'Side projects built by Colin Armstrong (Appears, heade.rs, Draftside, Council), his work at Paragraph, Mirror, Google, and Coinbase, plus podcasts and press.',
+        'Side projects built by Colin Armstrong (Keystone, Appears, heade.rs, Draftside, Council), his work at Paragraph, Mirror, Google, and Coinbase, plus podcasts and press.',
       url: abs('/projects'),
     }),
     '# Projects & Work',

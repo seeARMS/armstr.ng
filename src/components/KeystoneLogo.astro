@@ -1,0 +1,31 @@
+---
+// Keystone's mark: an archway of three stones, the blue one at the crown the
+// keystone that holds it. The tile takes the text color and the stones the
+// surface color, so it inverts with the theme the way Keystone's own favicon
+// does, and the keystone keeps Keystone's blue, a shade deeper on the light
+// tile of dark mode.
+type Props = {
+  size?: number
+  class?: string
+}
+
+const { size = 24, class: className = '' } = Astro.props
+---
+
+<svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" class={className}>
+  <rect width="24" height="24" rx="6" fill="currentColor"></rect>
+  <g transform="translate(0 0.2)">
+    <path d="M4 18.6L4 15.2A8 8 0 0 1 8.37 8.07L10.18 11.64A4 4 0 0 0 8 15.2L8 18.6Z" fill="var(--surface)"></path>
+    <path class="key" d="M9.53 7.59A8 8 0 0 1 14.47 7.59L13.24 11.4A4 4 0 0 0 10.76 11.4Z"></path>
+    <path d="M15.63 8.07A8 8 0 0 1 20 15.2L20 18.6L16 18.6L16 15.2A4 4 0 0 0 13.82 11.64Z" fill="var(--surface)"></path>
+  </g>
+</svg>
+
+<style>
+  /* keystone.armstr.ng's --mark-key in each theme. light-dark() follows the
+     site's color-scheme, which the theme toggle sets (see Layout). */
+  .key {
+    fill: #3d8fff;
+    fill: light-dark(#3d8fff, #006bff);
+  }
+</style>

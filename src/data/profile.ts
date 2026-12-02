@@ -11,7 +11,7 @@ export const person = {
     'Colin Armstrong is the founder and CEO of Paragraph, the media engine for early-stage startups. Previously anti-abuse at Google and payments at Coinbase.',
   /**
    * What tells him apart from everyone else named Colin Armstrong, for search
-   * engines. heade.rs, Draftside and Council use the same words.
+   * engines. heade.rs, Draftside, Council and Keystone use the same words.
    */
   disambiguation:
     'Founder and CEO of Paragraph (paragraph.com), a software engineer and entrepreneur in the San Francisco Bay Area who previously worked at Google and Coinbase.',
@@ -72,13 +72,21 @@ export type Project = {
   href: string
   /** YYYY-MM the project began, from its initial development history. */
   started: string
-  /** A file in /public, or 'headers' for the inline, theme-aware mark. */
+  /** A file in /public, or 'headers' or 'keystone' for an inline, theme-aware mark. */
   logo: string
   /** The schema.org type the project's own site describes itself as. */
   type: 'WebApplication' | 'SoftwareApplication'
 }
 
 export const projects: Project[] = [
+  {
+    name: 'Keystone',
+    summary: 'Local AI inside UniFi Protect: plain-English search and event descriptions for every camera',
+    href: 'https://keystone.armstr.ng',
+    started: '2026-12',
+    logo: 'keystone',
+    type: 'SoftwareApplication',
+  },
   {
     name: 'Appears',
     summary: 'Finds the file you forgot you had before you think to search, all on your Mac',

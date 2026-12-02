@@ -1,7 +1,8 @@
 ---
-// A project's or company's logo at a given size. Monochrome marks (Paragraph,
-// heade.rs) are drawn inline so they follow the theme; the rest are images.
+// A project's or company's logo at a given size. Marks that invert with the
+// theme (Paragraph, heade.rs, Keystone) are drawn inline; the rest are images.
 import HeadersLogo from './HeadersLogo.astro'
+import KeystoneLogo from './KeystoneLogo.astro'
 import ParagraphLogo from './ParagraphLogo.astro'
 
 interface Props {
@@ -16,6 +17,8 @@ const { logo, size = 20 } = Astro.props
   {
     logo === 'headers' ? (
       <HeadersLogo size={size} />
+    ) : logo === 'keystone' ? (
+      <KeystoneLogo size={size} />
     ) : logo === 'paragraph' ? (
       <ParagraphLogo size={Math.round(size * 0.9)} />
     ) : (

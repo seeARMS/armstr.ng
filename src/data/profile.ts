@@ -94,6 +94,7 @@ export const projects: Project[] = [
     name: 'Appears',
     summary: 'Finds the file you forgot you had before you think to search, all on your Mac',
     href: 'https://appea.rs',
+    repo: 'https://github.com/seeARMS/appears',
     started: '2026-10',
     logo: '/appears.svg',
     type: 'SoftwareApplication',

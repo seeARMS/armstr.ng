@@ -3,7 +3,7 @@
 // search engines can tie the site, the posts, the press and Paragraph to the
 // same person. Layout.astro renders whatever a page passes as `schema`.
 import { license } from '@/data/photos'
-import { appearances, paragraph, person, projects, socials } from '@/data/profile'
+import { appearances, paragraph, person, projects, socials, work, type Project } from '@/data/profile'
 
 export const SITE = 'https://armstr.ng'
 export const PERSON_ID = `${SITE}/#person`
@@ -27,6 +27,13 @@ export function personNode(image?: string) {
     description: `${person.name} is the founder and CEO of Paragraph, the media engine for early-stage startups. He previously led anti-abuse and privacy engineering teams at Google and helped build Coinbase's payments infrastructure.`,
     disambiguatingDescription: person.disambiguation,
     worksFor: { '@id': PARAGRAPH_ID },
+    alumniOf: work
+      .filter((role) => role.to !== undefined)
+      .map((role) => ({
+        '@type': 'Organization',
+        name: role.company,
+        url: new URL('/', role.href).href,
+      })),
     homeLocation: { '@type': 'Place', name: 'San Francisco Bay Area' },
     knowsAbout: [
       'Startups',
@@ -35,6 +42,9 @@ export function personNode(image?: string) {
       'Anti-abuse',
       'Privacy engineering',
       'Payments',
+      'Open-source software',
+      'Local AI',
+      'Computer vision',
       'Photography',
     ],
     sameAs: socials.map((s) => s.href),
@@ -111,7 +121,22 @@ export function profilePage(name: string, image?: string) {
     },
     personNode(image),
     paragraphNode(),
+    projectList(),
   ]
+}
+
+function projectNode(p: Project) {
+  return {
+    '@type': p.repo ? [p.type, 'SoftwareSourceCode'] : p.type,
+    '@id': `${new URL(p.href).origin}/#app`,
+    name: p.name,
+    url: new URL('/', p.href).href,
+    description: p.summary,
+    isAccessibleForFree: true,
+    offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
+    ...(p.repo ? { codeRepository: p.repo, sameAs: [p.repo] } : {}),
+    creator: personRef(),
+  }
 }
 
 /**
@@ -126,16 +151,7 @@ export function projectList() {
     itemListElement: projects.map((p, i) => ({
       '@type': 'ListItem',
       position: i + 1,
-      item: {
-        '@type': p.type,
-        '@id': `${new URL(p.href).origin}/#app`,
-        name: p.name,
-        url: new URL('/', p.href).href,
-        description: p.summary,
-        isAccessibleForFree: true,
-        offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
-        creator: personRef(),
-      },
+      item: projectNode(p),
     })),
   }
 }

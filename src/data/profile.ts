@@ -70,6 +70,8 @@ export type Project = {
   name: string
   summary: string
   href: string
+  /** Public source repository, when the project is open source on GitHub. */
+  repo?: string
   /** YYYY-MM the project began, from its initial development history. */
   started: string
   /** A file in /public, or 'headers' or 'keystone' for an inline, theme-aware mark. */
@@ -83,6 +85,7 @@ export const projects: Project[] = [
     name: 'Keystone',
     summary: 'Local AI inside UniFi Protect: plain-English search and event descriptions for every camera',
     href: 'https://keystone.armstr.ng',
+    repo: 'https://github.com/seeARMS/keystone',
     started: '2026-12',
     logo: 'keystone',
     type: 'SoftwareApplication',
@@ -107,6 +110,7 @@ export const projects: Project[] = [
     name: 'Draftside',
     summary: 'An AI writing editor with no server: the model runs inside your browser',
     href: 'https://draftside.ai',
+    repo: 'https://github.com/seeARMS/draftside',
     started: '2026-05',
     logo: '/draftside.svg',
     type: 'WebApplication',
@@ -115,6 +119,7 @@ export const projects: Project[] = [
     name: 'Council',
     summary: 'Puts Codex, Claude, and Gemini on the same question and merges their best answers',
     href: 'https://council.armstr.ng',
+    repo: 'https://github.com/seeARMS/council',
     started: '2026-04',
     logo: '/council.svg',
     type: 'SoftwareApplication',

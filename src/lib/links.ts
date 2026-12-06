@@ -28,8 +28,13 @@ export function mentions(html: string): { '@id': string }[] | undefined {
     } catch {
       continue
     }
-    if (projects.some((p) => new URL(p.href).hostname === link.hostname))
-      ids.add(`${link.origin.replace(/^http:/, 'https:')}/#app`)
+    const cleanHref = `${link.origin.replace(/^http:/, 'https:')}${link.pathname.replace(/\/$/, '')}`
+    const project = projects.find(
+      (p) =>
+        new URL(p.href).hostname === link.hostname ||
+        (p.repo && (cleanHref === p.repo || cleanHref.startsWith(`${p.repo}/`))),
+    )
+    if (project) ids.add(`${new URL(project.href).origin}/#app`)
     else if (link.hostname === 'paragraph.com' && link.pathname === '/') ids.add(PARAGRAPH_ID)
   }
   return ids.size ? [...ids].map((id) => ({ '@id': id })) : undefined

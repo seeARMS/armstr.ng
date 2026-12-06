@@ -33,7 +33,8 @@ export const GET: APIRoute = async () => {
       '- Angel investor in early-stage startups such as Farcaster, Daimo, and Layer3, and in a few venture funds.',
       '- Side projects:',
       ...projects.map(
-        (project) => `  - ${link(project.name, project.href)} · ${monthYear(project.started)}: ${project.summary}`,
+        (project) =>
+          `  - ${link(project.name, project.href)} · ${monthYear(project.started)}${project.repo ? ` (${link('GitHub', project.repo)})` : ''}: ${project.summary}`,
       ),
       '- Lives in the San Francisco Bay Area. Photographs wildlife, landscapes, and the night sky.',
       `- Email: ${person.email}. Profiles: ${socials.map((s) => `${s.name} ${link(s.handle, s.href)}`).join(', ')}.`,

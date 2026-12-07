@@ -7,7 +7,7 @@ import PostList from '@/components/PostList.astro'
 import ShareMenu from '@/components/ShareMenu.astro'
 import SubscribeForm from '@/components/SubscribeForm.astro'
 import { person } from '@/data/profile'
-import { getColinArticlesWithContent, getSubscriberCount } from '@/lib/getAllArticles'
+import { PUB_ID, getColinArticlesWithContent, getSubscriberCount } from '@/lib/getAllArticles'
 import { longDate, postDescription, readingTime, subscribeNote } from '@/lib/format'
 import { blogPosting, breadcrumbs } from '@/lib/schema'
 import { highlight } from '@/lib/highlight'
@@ -23,13 +23,13 @@ export async function getStaticPaths() {
       ...post,
       allPosts: posts
         .filter((p) => p.slug !== post.slug && !p.unlisted)
-        .map(({ html: _, markdown: __, unlisted: ___, ...rest }) => ({ ...rest, link: `/writing/${rest.slug}` })),
+        .map(({ html: _, markdown: __, unlisted: ___, id: ____, ...rest }) => ({ ...rest, link: `/writing/${rest.slug}` })),
     },
   }))
 }
 
 const { slug } = Astro.params
-const { title, subtitle, html, isoDate, updatedIso, discussion, allPosts } = Astro.props
+const { id, title, subtitle, html, isoDate, updatedIso, discussion, allPosts } = Astro.props
 const minutes = html ? readingTime(html) : 0
 const body = html ? await optimizeImages(await highlight(headingLinks(headingIds(followLinks(html))))) : ''
 const path = `/writing/${slug}`
@@ -68,7 +68,7 @@ const schema = [
   schema={schema}
   noindex={!html}
 >
-  <article class="post">
+  <article class="post" data-paragraph-blog={PUB_ID} data-paragraph-post={id}>
     <header class="page-head">
       <a class="back" href="/writing">
         <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -142,6 +142,11 @@ const schema = [
 
 <script>
   import { mediumDate } from '@/lib/format'
+  import { countView } from '@/lib/paragraph-views'
+
+  // Count this read in Paragraph's Analytics.
+  const post = document.querySelector<HTMLElement>('article[data-paragraph-post]')
+  if (post?.dataset.paragraphBlog && post.dataset.paragraphPost) countView(post.dataset.paragraphBlog, post.dataset.paragraphPost)
 
   // Once a post image has arrived, drop its blurred preview, so the preview
   // can't show through the transparent parts of a screenshot.

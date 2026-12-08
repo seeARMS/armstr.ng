@@ -24,7 +24,7 @@ export const GET: APIRoute = async () => {
 
   const text = [
     `# ${person.name}`,
-    `> ${person.name} is the founder and CEO of Paragraph (paragraph.com), the media engine for early-stage startups. Before Paragraph he led anti-abuse and privacy engineering teams at Google and worked on payments at Coinbase. This is his personal site, armstr.ng: his writing, work history, side projects, press, and photography.`,
+    `> ${person.name} is the founder and CEO of Paragraph (paragraph.com), the media engine for early-stage startups. Before Paragraph he led anti-abuse and privacy engineering teams at Google and worked on payments at Coinbase. He also created Keystone (keystone.armstr.ng), free open-source software that adds local AI to UniFi Protect. This is his personal site, armstr.ng: his writing, work history, side projects, press, and photography.`,
     [
       `- Founder and CEO of ${link('Paragraph', 'https://paragraph.com')}, which was incorporated on ${day(paragraph.founded)}.`,
       `- In May 2024 Paragraph acquired ${link('Mirror', 'https://mirror.xyz')}, the onchain publishing platform founded by Denis Nazarov, and raised $5 million from USV and Coinbase Ventures alongside the deal; Paragraph has raised $7 million in total. Colin ran Mirror as its CEO until Paragraph retired it in September 2025 and moved its writers and posts to Paragraph.`,

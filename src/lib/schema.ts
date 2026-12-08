@@ -24,7 +24,7 @@ export function personNode(image?: string) {
     image,
     email: `mailto:${person.email}`,
     jobTitle: 'Founder & CEO',
-    description: `${person.name} is the founder and CEO of Paragraph, the media engine for early-stage startups. He previously led anti-abuse and privacy engineering teams at Google and helped build Coinbase's payments infrastructure.`,
+    description: `${person.name} is the founder and CEO of Paragraph, the media engine for early-stage startups. He previously led anti-abuse and privacy engineering teams at Google and helped build Coinbase's payments infrastructure. He also created Keystone, free open-source software that adds local AI to UniFi Protect.`,
     disambiguatingDescription: person.disambiguation,
     worksFor: { '@id': PARAGRAPH_ID },
     alumniOf: work

@@ -8,7 +8,7 @@ export const person = {
   email: 'colin@armstr.ng',
   /** The site's description in search results, unless a page has its own. */
   description:
-    'Colin Armstrong is the founder and CEO of Paragraph, the media engine for early-stage startups. Previously anti-abuse at Google and payments at Coinbase.',
+    'Colin Armstrong is the founder and CEO of Paragraph, the media engine for early-stage startups, and creator of Keystone. Previously at Google and Coinbase.',
   /**
    * What tells him apart from everyone else named Colin Armstrong, for search
    * engines. heade.rs, Draftside, Council and Keystone use the same words.
@@ -201,7 +201,7 @@ type AppearanceBase = {
 // Articles also carry what the publisher's own page says (its publish time,
 // byline and lead image), for their NewsArticle/Article structured data.
 // Leave the image out when it's the outlet's stock art rather than something
-// about Paragraph or Colin.
+// about Paragraph, Keystone or Colin.
 export type Appearance =
   | (AppearanceBase & { kind: 'Podcast' })
   | (AppearanceBase & {
@@ -213,6 +213,42 @@ export type Appearance =
     })
 
 export const appearances: Appearance[] = [
+  {
+    outlet: 'IT-Connect',
+    title: "UniFi Protect: Keystone, the Open Source Project Replacing Ubiquiti's $799 AI Key",
+    href: 'https://www.it-connect.tech/unifi-protect-keystone-the-open-source-project-replacing-ubiquitis-799-ai-key/',
+    date: '2026-12',
+    kind: 'Press',
+    published: '2026-12-07T10:04:07+00:00',
+    author: 'Florian Burnel',
+  },
+  {
+    outlet: 'antoineguilbert.fr',
+    title: "Keystone : l'AI Key à 799 $ de UniFi Protect, mais gratuitement",
+    href: 'https://www.antoineguilbert.fr/keystone-ai-key-unifi-protect-gratuit-open-source/',
+    date: '2026-12',
+    kind: 'Press',
+    published: '2026-12-06T17:42:19+00:00',
+    author: 'Antoine Guilbert',
+  },
+  {
+    outlet: 'simon42',
+    title: 'Keystone: Open-Source-App ersetzt Ubiquitis teuren AI Key für UniFi Protect',
+    href: 'https://www.simon42.com/keystone-unifi-protect-ai-key/',
+    date: '2026-12',
+    kind: 'Press',
+    published: '2026-12-06T12:42:00+01:00',
+    author: 'Simon Oberstedt',
+  },
+  {
+    outlet: 'LockerGnome',
+    title: "Keystone Replaces Ubiquiti's $799 AI Key and $199 AI Port With Free Local Software for UniFi Protect",
+    href: 'https://lockergnome.com/keystone-virtual-ai-key-port-unifi-protect/',
+    date: '2026-12',
+    kind: 'Press',
+    published: '2026-12-05T03:37:38.875Z',
+    author: 'Chris Pirillo',
+  },
   {
     outlet: 'Yahoo Finance',
     title: 'Paragraph absorbs Mirror in web3 publishing consolidation',

@@ -14,6 +14,7 @@ Astro on Cloudflare Workers. The design is set in [Newsreader](https://fonts.goo
 | Photos (camera settings come from their EXIF at build time) | `src/assets/photos/` |
 | Posts | Pulled from the Paragraph API when the site builds (`src/lib/getAllArticles.js`) |
 | Images in posts (resized to WebP, real dimensions, blurred preview) | `src/lib/post-images.ts`, with sizes and previews from `scripts/post-images.mjs` |
+| Counting each read in Paragraph's Analytics (a beacon from each post's page, on armstr.ng only, once Chrome's prerender is actually opened) | `src/lib/paragraph-views.ts` |
 | Design tokens and shared styles | `src/styles/global.css` |
 | Social preview images | `scripts/generate-og.mjs`, run before each build; set in Newsreader from `scripts/fonts/`. The Photography pages use photos instead, from `public/photos/` |
 | Share video (og:video, which iMessage plays) | `scripts/generate-og-video.mjs`; needs ffmpeg, so run `npm run og:video` by hand after changing it (the roles it cycles through are at the top of the script) and commit `public/video/home.mp4` |

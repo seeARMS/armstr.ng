@@ -2,7 +2,8 @@ import { siteSlug } from './slug.js'
 import { discussions, edited, unlisted } from '../data/posts.ts'
 
 const API_BASE = 'https://public.api.paragraph.com/api/v1'
-const PUB_ID = '3eJHzLXKQHclhCdsO4Yr'
+/** Colin's blog on Paragraph (paragraph.com/@colins-blog). */
+export const PUB_ID = '3eJHzLXKQHclhCdsO4Yr'
 
 /**
  * Posts for the site's lists. Unlisted posts (src/data/posts.ts) are left out
@@ -33,6 +34,8 @@ export async function getColinArticlesWithContent() {
     const slug = siteSlug(post.slug)
     const isoDate = new Date(Number(post.publishedAt)).toISOString()
     return {
+      /** Paragraph's ID for the post, for counting its views (src/lib/paragraph-views.ts). */
+      id: post.id,
       title: post.title,
       subtitle: post.subtitle,
       slug,

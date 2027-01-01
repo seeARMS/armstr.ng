@@ -1,0 +1,1043 @@
+---
+// The weather at Colin's place, drawn on request from the latest reading the
+// Worker's cron kept (src/lib/weather.ts), so it's there before any script.
+// The Markdown version of this page (weather.md.ts) repeats its copy; change both.
+import { env } from 'cloudflare:workers'
+import Layout from '@/layouts/Layout.astro'
+import { cardAlt, cardPath } from '@/lib/card'
+import { breadcrumbs } from '@/lib/schema'
+import { sentenceHtml } from '@/lib/sentence'
+import { degrees, unitsFor } from '@/lib/units'
+import { cardWeather, curve, pageWeather, readWeather, refreshWeather, type WeatherEnv } from '@/lib/weather'
+
+const bindings = env as unknown as WeatherEnv
+if (import.meta.env.DEV) await refreshWeather(bindings)
+let state = await readWeather(bindings)
+let now = Date.now()
+const kind = Astro.url.searchParams.get('sample')
+if (import.meta.env.DEV && (kind || !state)) ({ state, now } = (await import('@/lib/weather-sample')).sample(kind))
+
+// In Fahrenheit or Celsius, by what was chosen here before or else by country.
+// The page carries both, so switching doesn't need another one.
+const units = unitsFor(Astro.request)
+const f = pageWeather(state, now, 'f')
+const c = pageWeather(state, now, 'c')
+const { today, year, days, length } = f
+const card = cardWeather(state, now)
+const either = (inF: string, inC: string) => ({ 'data-f': inF, 'data-c': inC })
+const heat = (temp: number) => either(degrees(temp, 'f'), degrees(temp, 'c'))
+
+// Today: drawn in a box that stretches to the column's width, with the words
+// and the dot laid over it so they don't stretch too. Rain hangs from the top.
+const WIDTH = 960
+const HEIGHT = 190
+const temps = today?.steps.map((step) => step && step.temp) ?? []
+const line = today && curve(temps, { left: 0, right: WIDTH, top: 66, bottom: HEIGHT - 32 })
+const known = temps.flatMap((temp, i) => (temp === null ? [] : [{ temp, i }]))
+const at = (point: { temp: number; i: number }) =>
+  line ? `left: ${((line.x(point.i) / WIDTH) * 100).toFixed(2)}%; top: ${line.y(point.temp).toFixed(1)}px` : ''
+const high = known.length ? known.reduce((a, b) => (b.temp > a.temp ? b : a)) : undefined
+const low = known.length ? known.reduce((a, b) => (b.temp < a.temp ? b : a)) : undefined
+const last = known.at(-1)
+const span = (unit: 'f' | 'c') =>
+  low && high ? `The temperature over the last 24 hours, from ${degrees(low.temp, unit)} to ${degrees(high.temp, unit)}` : ''
+const points = today?.steps.map((step) => step && line && Number(line.y(step.temp).toFixed(1)))
+
+// The year: one line per day, from its low to its high.
+const FIELD = 200
+const floor = Math.min(32, ...days.map((day) => day.lo))
+const ceiling = Math.max(95, ...days.map((day) => day.hi))
+const y = (temp: number) => (FIELD - 14 - ((temp - floor) / (ceiling - floor)) * (FIELD - 20)).toFixed(1)
+const wet = days.filter((day) => day.wet).length
+const rain = wet ? `${wet} ${wet === 1 ? 'day' : 'days'} of rain` : 'No rain yet'
+
+// Pages built to files get these from public/_headers.
+const headers = {
+  'Cache-Control': 'private, max-age=60',
+  'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
+  'Content-Security-Policy': "base-uri 'self'; object-src 'none'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+}
+for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(name, value)
+---
+
+<Layout
+  title="Weather"
+  description="Live weather from Colin Armstrong's home station in the San Francisco Bay Area: temperature, wind, rain and pressure, and each day of the year so far."
+  image={card ? cardPath('png', card.at, units) : '/og/weather.jpg'}
+  video={card && cardPath('mp4', card.at, units)}
+  imageAlt={card ? cardAlt(card, units) : 'Weather — from a small station at my place in the Bay Area'}
+  schema={[breadcrumbs([{ name: 'Weather', path: '/weather' }])]}
+>
+  <!-- The sky, drawn by src/lib/weather-scene.ts. -->
+  <canvas class="sky" data-sky aria-hidden="true"></canvas>
+  <div class="container weather" data-now={now} data-units={units}>
+    <header class:list={['hero', { off: !last }]} data-hero>
+      <div class="title">
+        <h1>Weather</h1>
+        {
+          last && (
+            <div class="units" role="group" aria-label="Units" data-units={units} hidden>
+              <button type="button" value="f" aria-pressed={String(units === 'f')} aria-label="Fahrenheit">°F</button>
+              <button type="button" value="c" aria-pressed={String(units === 'c')} aria-label="Celsius">°C</button>
+            </div>
+          )
+        }
+      </div>
+      {
+        last && (
+          <div class="reading">
+            <p class="number" aria-hidden="true" data-number>{degrees(last.temp, units)}</p>
+            <div class="mist" aria-hidden="true" data-mist><i /><i /><i /></div>
+          </div>
+        )
+      }
+      <p class="summary fresh" data-summary data-glyph={f.glyph} {...either(f.summary, c.summary)} set:html={sentenceHtml(units === 'f' ? f.summary : c.summary, f.glyph)} />
+    </header>
+
+    {
+      today && line && last && high && low && (
+        <section class="today" aria-labelledby="today">
+          <div class="section-head">
+            <h2 id="today">Today</h2>
+            <button class="replay" type="button" data-replay aria-label="Replay the last 24 hours" title="Replay" hidden>
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path class="again" d="M3.1 5.7a5.5 5.5 0 1 1-.5 3.5M2.9 2.3v3.5h3.5" />
+                <rect class="stop" x="4" y="4" width="8" height="8" rx="0.6" />
+              </svg>
+            </button>
+          </div>
+          <div class="chart day" data-day={JSON.stringify({ start: today.start, steps: today.steps, points })}>
+            <svg
+              viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+              preserveAspectRatio="none"
+              role="img"
+              aria-label={span(units)}
+              {...either(span('f'), span('c'))}
+            >
+              {today.nights.map(([from, to]) => (
+                <rect class="night" x={from * WIDTH} width={(to - from) * WIDTH} height={HEIGHT} />
+              ))}
+              {today.steps.map((step, i) =>
+                step?.rain ? <line class="fell" x1={line.x(i)} x2={line.x(i)} y1="0" y2={Math.min(36, 5 + 70 * Math.sqrt(step.rain / 2)).toFixed(1)} /> : null,
+              )}
+              <path d={line.d} />
+            </svg>
+            <span class="label above" style={at(high)} aria-hidden="true" {...heat(high.temp)}>{degrees(high.temp, units)}</span>
+            <span class="label below" style={at(low)} aria-hidden="true" {...heat(low.temp)}>{degrees(low.temp, units)}</span>
+            <span class="cursor" hidden />
+            <span class="dot" style={at(last)} />
+            <input class="slide" type="range" min="0" max={temps.length - 1} value={temps.length - 1} aria-label="Replay the last 24 hours" />
+          </div>
+          <p class="axis">
+            <span>24 hours ago</span>
+            <span class="hint" data-hint hidden>Slide to rewind</span>
+            <span>Now</span>
+          </p>
+          <dl class="readings">
+            {today.rows.map((row, i) => (
+              <div>
+                <dt>{row.name}</dt>
+                <dd {...either(row.value, c.today?.rows[i].value ?? '')}>{(units === 'f' ? row : c.today?.rows[i])?.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )
+    }
+
+    {
+      days.length > 0 && (
+        <section class="section" aria-labelledby="year">
+          <div class="section-head">
+            <h2 id="year">{year}</h2>
+            <span class="meta" data-read>{rain}</span>
+          </div>
+          <div class="chart year" data-field={JSON.stringify({ year: Number(year), days, length, floor, ceiling })}>
+            <svg
+              viewBox={`0 0 ${length} ${FIELD}`}
+              preserveAspectRatio="none"
+              role="img"
+              aria-label={`Each day's low and high in ${year} so far. ${rain}.`}
+            >
+              {days.map((day) => (
+                <line class:list={{ wet: day.wet }} x1={day.n + 0.5} x2={day.n + 0.5} y1={y(day.hi)} y2={y(day.lo)} />
+              ))}
+            </svg>
+            <canvas aria-hidden="true" hidden></canvas>
+          </div>
+          <p class="axis quarters">
+            <span>January</span>
+            <span>April</span>
+            <span>July</span>
+            <span>October</span>
+          </p>
+          <p class="note">A blade for every day, from its low to its high. Blue days had rain.</p>
+        </section>
+      )
+    }
+
+    <p class="note colophon">
+      The sun, moon and stars up top are where they really are, looking south from the Bay Area. Rain and wind are as
+      strong as the station measures them, and mist gathers when the air can hardly hold more water. The moon is
+      <a href="/photography/astro">a photo I took</a>, in tonight's phase.
+    </p>
+  </div>
+</Layout>
+
+<script>
+  import { createField, createScene, type FieldDay, type Moment } from '@/lib/weather-scene'
+  import { timeText } from '@/lib/clock'
+  import { glyphOf, liveWord, plain, sentenceHtml, type Glyph } from '@/lib/sentence'
+  import { chooseUnits, chosenUnits, degrees, type Units } from '@/lib/units'
+  import type { Step } from '@/lib/weather'
+
+  const find = <T extends Element>(selector: string) => document.querySelector<T>(selector)
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const STEP = 900_000
+
+  const sky = find<HTMLCanvasElement>('[data-sky]')
+  const hero = find<HTMLElement>('[data-hero]')
+  const page = find<HTMLElement>('.weather')
+  const day = find<HTMLElement>('[data-day]')
+  const number = find<HTMLElement>('[data-number]')
+  const mist = find<HTMLElement>('[data-mist]')
+  const summary = find<HTMLElement>('[data-summary]')
+  const { start, steps, points } = (day ? JSON.parse(day.dataset.day ?? '') : { start: 0, steps: [], points: [] }) as {
+    start: number
+    steps: (Step | null)[]
+    points: (number | null)[]
+  }
+  const newest = steps.length - 1
+  const switcher = find<HTMLElement>('[data-units]')
+  let units = (page?.dataset.units ?? 'f') as Units
+
+  /** A step of the day, or a point between two, as the sky draws it. Nothing but the sky when the station is offline. */
+  const momentAt = (i: number): Moment => {
+    const step = steps[Math.round(i)]
+    const at = step ? start + i * STEP : Number(page?.dataset.now)
+    return { at, rain: 0, wind: 0, gust: 0, dir: 270, sun: null, mist: mistAt(i), ...(step && { rain: step.rain, wind: step.wind, gust: step.gust, dir: step.dir, sun: step.sun }) }
+  }
+  const earliest = Math.max(0, steps.findIndex((step) => step))
+
+  // Mist gathers as the air nears all the water it can hold.
+  const mistAt = (i: number) => {
+    const { humidity = null, wind = 0 } = steps[Math.round(i)] ?? {}
+    return humidity === null ? 0 : Math.max(0, Math.min(1, (humidity - 93) / 6)) * (wind > 12 ? 0.3 : 1)
+  }
+
+  const scene =
+    sky && hero && page
+      ? createScene(
+          sky,
+          {
+            number,
+            ledges: [
+              ...[...document.querySelectorAll('.section-head, .readings div, .year')].map((element) => ({ element, edge: 'bottom' as const })),
+              ...[...document.querySelectorAll('#site-footer')].map((element) => ({ element, edge: 'top' as const })),
+            ],
+            printed: [...document.querySelectorAll('header.nav :is(.home, .links a), .weather :is(h1, h2, button, .summary, .meta, .axis, .label, dt, dd, .note), #site-footer')],
+            horizon: find('.section-head') ?? hero,
+            text: [...document.querySelectorAll('.hero h1, .units, .summary, .section-head h2, .replay, header.nav a')],
+            still,
+          },
+          momentAt(newest),
+        )
+      : undefined
+  mist?.style.setProperty('--mist', String(mistAt(newest)))
+
+  // A page from the browser's cache may be from before the last switch.
+  const chosen = chosenUnits(document.cookie)
+
+  // The year ---------------------------------------------------------------
+
+  const plot = find<HTMLElement>('[data-field]')
+  const canvas = plot?.querySelector('canvas')
+  const read = find<HTMLElement>('[data-read]')
+  let field: ReturnType<typeof createField> | undefined
+  if (plot && canvas && read) {
+    const { year, days, length, floor, ceiling } = JSON.parse(plot.dataset.field ?? '') as {
+      year: number
+      days: FieldDay[]
+      length: number
+      floor: number
+      ceiling: number
+    }
+    canvas.hidden = false
+    plot.querySelector('svg')?.classList.add('drawn')
+    const grass = createField(canvas, { days, length, floor, ceiling, still }, momentAt(newest))
+    field = grass
+    const words = read.textContent
+    const date = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' })
+    const move = (e: PointerEvent) => {
+      const box = plot.getBoundingClientRect()
+      const x = e.clientX - box.left
+      const at = (x / box.width) * length - 0.5
+      const near = days.reduce((a, b) => (Math.abs(b.n - at) < Math.abs(a.n - at) ? b : a))
+      // Past the last day so far, there's nothing to say yet.
+      const day = Math.abs(near.n - at) < 6 ? near : undefined
+      grass.point(x, day)
+      read.textContent = day ? `${date.format(Date.UTC(year, 0, 1 + day.n))}, ${degrees(day.lo, units)} to ${degrees(day.hi, units)}${day.wet ? ', rain' : ''}` : words
+    }
+    const rest = () => {
+      grass.point(undefined, undefined)
+      read.textContent = words
+    }
+    plot.addEventListener('pointerdown', move)
+    plot.addEventListener('pointermove', move)
+    plot.addEventListener('pointerleave', rest)
+    plot.addEventListener('pointercancel', rest)
+  }
+
+  // Today, and going back through it ----------------------------------------
+
+  const dot = day?.querySelector<HTMLElement>('.dot')
+  const cursor = day?.querySelector<HTMLElement>('.cursor')
+  const slide = day?.querySelector<HTMLInputElement>('.slide')
+  const replay = find<HTMLButtonElement>('[data-replay]')
+  const hint = find<HTMLElement>('[data-hint]')
+  if (day && number && summary && dot && cursor && slide && replay) {
+    const words = () => summary.dataset[units] ?? ''
+    let written = words()
+    /** Writes the sentence, its drawing in step with the one it replaces. */
+    const write = (text: string, glyph: Glyph) => {
+      if (text === written) return
+      written = text
+      summary.classList.remove('fresh')
+      summary.style.setProperty('--t', `-${Math.round(performance.now())}ms`)
+      summary.innerHTML = sentenceHtml(text, glyph)
+    }
+    let shown = newest
+
+    /** Goes to a step, or a point between two. */
+    const show = (i: number) => {
+      const step = steps[Math.round(i)]
+      const before = points[Math.floor(i)]
+      const after = points[Math.ceil(i)]
+      if (!step || before === null || after === null || i === shown) return
+      shown = i
+      const left = `${(i / newest) * 100}%`
+      dot.style.left = cursor.style.left = left
+      dot.style.top = `${before + (after - before) * (i % 1)}px`
+      cursor.hidden = i === newest
+      const digits = degrees(step.temp, units)
+      if (number.textContent !== digits) {
+        number.textContent = digits
+        scene?.remeasure()
+      }
+      scene?.set(momentAt(i))
+      field?.set(momentAt(i))
+      mist?.style.setProperty('--mist', String(mistAt(i)))
+      slide.value = String(Math.round(i))
+      // The sentence for another time is shorter; keep the page from moving.
+      summary.style.minHeight = i === newest ? '' : summary.style.minHeight || `${summary.offsetHeight}px`
+      if (i === newest) {
+        slide.setAttribute('aria-valuetext', 'Now')
+        write(words(), summary.dataset.glyph as Glyph)
+      } else tell(i)
+    }
+    /** Writes the sentence for another time. */
+    const tell = (i: number) => {
+      const step = steps[Math.round(i)]
+      if (!step) return
+      const at = start + Math.round(i) * STEP
+      const then = `At *${timeText(at)}* it was *${degrees(step.temp, units)}*${liveWord(step.word)}.`
+      slide.setAttribute('aria-valuetext', plain(then))
+      write(then, glyphOf(step.word, at, step.sun))
+    }
+
+    const NUMBER = /-?\d+(?:\.\d+)?/g
+    /** The words in `to`, with its numbers part of the way there from those in `from`. */
+    const partway = (from: string, to: string, t: number) => {
+      const starts = from.match(NUMBER) ?? []
+      let n = 0
+      return to.replace(NUMBER, (end) => {
+        const start = Number(starts[n++] ?? end)
+        return (start + (Number(end) - start) * t).toFixed(end.split('.')[1]?.length ?? 0)
+      })
+    }
+
+    let counting = 0
+    /** Switches everything on the page, counting from one to the other. */
+    const speak = (to: Units, smoothly = true) => {
+      cancelAnimationFrame(counting)
+      units = to
+      if (switcher) switcher.dataset.units = to
+      for (const button of switcher?.querySelectorAll('button') ?? []) button.ariaPressed = String(button.value === to)
+
+      const counts: { element: Element; from: string; to: string }[] = []
+      const count = (element: Element, from: string, text: string) => {
+        if (from !== text) counts.push({ element, from, to: text })
+      }
+      for (const element of document.querySelectorAll<HTMLElement | SVGElement>('[data-f]')) {
+        const text = element.dataset[to] ?? ''
+        if (element instanceof SVGElement) element.ariaLabel = text
+        else if (element !== summary) count(element, element.textContent ?? '', text)
+      }
+      count(number, number.textContent ?? '', degrees(steps[Math.round(shown)]?.temp ?? 0, to))
+
+      // The sentence can be worded differently in the other units. If it has as
+      // many live parts, they count too.
+      const lives = () => [...summary.querySelectorAll('.live')]
+      const before = lives().map((live) => live.textContent ?? '')
+      if (Math.round(shown) === newest) write(words(), summary.dataset.glyph as Glyph)
+      else tell(shown)
+      const after = lives()
+      if (after.length === before.length) after.forEach((live, i) => count(live, before[i], live.textContent ?? ''))
+      scene?.remeasure()
+
+      const at = shown
+      const temperature = after[shown === newest ? 0 : 1]
+      let began: number | undefined
+      const frame = (time: number) => {
+        began ??= time
+        const t = smoothly && !still ? Math.min(1, (time - began) / 650) : 1
+        for (const { element, from, to } of counts) {
+          // If the day has moved on meanwhile, these two are already right.
+          if (shown !== at && (element === number || element === temperature)) continue
+          element.textContent = t === 1 ? to : partway(from, to, 1 - (1 - t) ** 3)
+        }
+        if (t < 1) counting = requestAnimationFrame(frame)
+        else scene?.remeasure()
+      }
+      frame(performance.now())
+    }
+    switcher?.addEventListener('click', (e) => {
+      const to = (e.target as Element).closest('button')?.value as Units | undefined
+      if (!to || to === units) return
+      chooseUnits(to)
+      speak(to)
+    })
+    if (switcher) switcher.hidden = false
+
+    let playing = 0
+    const label = (on: boolean) => {
+      replay.classList.toggle('on', on)
+      replay.ariaLabel = on ? 'Stop' : 'Replay the last 24 hours'
+      replay.title = on ? 'Stop' : 'Replay'
+    }
+    const stop = () => {
+      cancelAnimationFrame(playing)
+      playing = 0
+      label(false)
+    }
+    const rest = () => {
+      if (!playing) show(newest)
+    }
+    const move = (e: PointerEvent) => {
+      stop()
+      const box = day.getBoundingClientRect()
+      show(Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * newest)
+    }
+    day.addEventListener('pointerdown', move)
+    day.addEventListener('pointermove', move)
+    day.addEventListener('pointerleave', rest)
+    day.addEventListener('pointercancel', rest)
+    // A finger that lifts has left; a mouse is still there.
+    day.addEventListener('pointerup', (e) => e.pointerType !== 'mouse' && rest())
+    // The arrow keys, and screen readers.
+    slide.addEventListener('input', () => {
+      if (day.matches(':active')) return
+      stop()
+      show(Number(slide.value))
+    })
+    slide.addEventListener('blur', rest)
+
+    /** Runs from a day ago up to now. */
+    const run = () => {
+      let began: number | undefined
+      const frame = (time: number) => {
+        began ??= time
+        const t = (time - began) / 14_000
+        if (t >= 1) {
+          stop()
+          return rest()
+        }
+        show(earliest + (newest - earliest) * t)
+        playing = requestAnimationFrame(frame)
+      }
+      playing = requestAnimationFrame(frame)
+    }
+
+    replay.hidden = still
+    if (hint) hint.hidden = false
+    replay.addEventListener('click', () => {
+      const replaying = playing
+      stop()
+      if (replaying) return rest()
+      label(true)
+      run()
+    })
+
+    if (chosen && chosen !== units) speak(chosen, false)
+  } else units = chosen ?? units
+  page?.classList.add('ready')
+</script>
+
+<style>
+  /* Behind everything, the whole window. Its borders and outline are never
+     drawn: they carry the site's colors to the script. */
+  .sky {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    width: 100%;
+    height: 100%;
+    border: 0 solid;
+    border-color: var(--blue) transparent var(--bg);
+    outline: 0 solid var(--ink-3);
+    color: var(--ink);
+    pointer-events: none;
+  }
+
+  /* Mist can be wider than a phone. */
+  :global(main) {
+    overflow-x: clip;
+  }
+
+  /* The sky goes up behind the header, until the header floats. */
+  :global(.nav:not([data-floating])) {
+    background: none;
+  }
+
+  .hero {
+    padding-top: 64px;
+  }
+
+  .title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+
+  .units {
+    position: relative;
+    display: grid;
+    grid-template-columns: 36px 36px;
+    margin-right: -9px;
+  }
+
+  .units[hidden] {
+    display: none;
+  }
+
+  .units button {
+    padding: 6px 0;
+    border: 0;
+    background: none;
+    color: var(--ink-2);
+    font-size: 17px;
+    line-height: 1.3;
+    text-align: center;
+    cursor: pointer;
+    transition: color 300ms;
+  }
+
+  .units button:hover,
+  .units [aria-pressed='true'] {
+    color: var(--ink);
+  }
+
+  /* The line under the one in use, which slides between them. */
+  .units::after {
+    content: '';
+    position: absolute;
+    bottom: 3px;
+    left: 9px;
+    width: 18px;
+    height: 1px;
+    background: var(--ink);
+    transition: transform 450ms var(--ease);
+  }
+
+  .units[data-units='c']::after {
+    transform: translateX(36px);
+  }
+
+  @media (pointer: coarse) {
+    .units button {
+      padding-block: 11px;
+    }
+
+    .units::after {
+      bottom: 8px;
+    }
+  }
+
+  .hero h1 {
+    font-size: 19px;
+    font-style: italic;
+    font-weight: 400;
+    line-height: 1.5;
+  }
+
+  /* Room for the sky, when there's no number under it. */
+  .hero.off {
+    min-height: 500px;
+  }
+
+  .hero.off h1 {
+    margin-top: 32px;
+    font-size: 56px;
+    font-style: normal;
+    font-weight: 360;
+    line-height: 1.02;
+    letter-spacing: -0.022em;
+  }
+
+  .reading {
+    position: relative;
+    width: fit-content;
+    margin-top: 40px;
+  }
+
+  .number {
+    margin-left: -0.045em;
+    font-size: clamp(168px, 34vw, 272px);
+    font-weight: 250;
+    font-variant-numeric: lining-nums;
+    line-height: 0.86;
+    letter-spacing: -0.055em;
+    user-select: none;
+  }
+
+  .hero .summary {
+    position: relative;
+    margin-top: 20px;
+    color: var(--ink);
+    font-size: 30px;
+    font-weight: 360;
+    line-height: 1.34;
+    letter-spacing: -0.012em;
+  }
+
+  .summary :global(.live) {
+    color: var(--blue);
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+
+  /* The drawing in the sentence. --t keeps it going when the sentence is
+     written again. */
+  .summary :global(.glyph) {
+    width: 0.86em;
+    height: 0.86em;
+    margin: 0 0.06em;
+    overflow: visible;
+    fill: none;
+    stroke: var(--blue);
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--blue);
+    vertical-align: -0.1em;
+  }
+
+  .summary :global(.star) {
+    margin: 0 -0.06em;
+  }
+
+  .summary :global(.rain) {
+    overflow: hidden;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* As the page opens, the live parts take their color in turn. */
+    .fresh :global(.live:not(:first-child)) {
+      animation: ink 700ms 500ms backwards;
+    }
+
+    .fresh :global(.live:nth-of-type(3)) {
+      animation-delay: 700ms;
+    }
+
+    .fresh :global(.live:nth-of-type(4)) {
+      animation-delay: 900ms;
+    }
+
+    .summary :global(.rain path) {
+      animation: fall 900ms linear calc(var(--t, 0ms) - var(--i) * 180ms) infinite;
+    }
+
+    .summary :global(.wind path) {
+      stroke-dasharray: 0.72 0.28;
+      animation: blow 1.8s linear calc(var(--t, 0ms) - var(--i) * 500ms) infinite;
+    }
+
+    .summary :global(.sun g) {
+      transform-origin: 12px 12px;
+      animation: turn 40s linear var(--t, 0ms) infinite;
+    }
+
+    .summary :global(.cloud) {
+      animation: float 5s ease-in-out var(--t, 0ms) infinite alternate;
+    }
+
+    .summary :global(.star path) {
+      transform-origin: 12px 12px;
+      animation: twinkle 2.6s ease-in-out var(--t, 0ms) infinite alternate;
+    }
+  }
+
+  @keyframes ink {
+    from {
+      color: inherit;
+    }
+  }
+
+  @keyframes fall {
+    from {
+      transform: translate(3px, -11px);
+    }
+    to {
+      transform: translate(-2px, 25px);
+    }
+  }
+
+  /* The wind comes from the west, which is on the right when looking south. */
+  @keyframes blow {
+    to {
+      stroke-dashoffset: 1;
+    }
+  }
+
+  @keyframes turn {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes float {
+    from {
+      transform: translateX(-0.05em);
+    }
+    to {
+      transform: translateX(0.08em);
+    }
+  }
+
+  @keyframes twinkle {
+    from {
+      transform: scale(0.72);
+      opacity: 0.65;
+    }
+  }
+
+  /* Banks of mist that drift across the number, as thick as --mist. */
+  .mist {
+    position: absolute;
+    inset: -6% -45% -12%;
+    opacity: calc(var(--mist, 0) * 0.92);
+    transition: opacity 900ms;
+    pointer-events: none;
+  }
+
+  .mist i {
+    position: absolute;
+    width: 78%;
+    height: 52%;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, var(--bg) 25%, transparent);
+    animation: drift 26s ease-in-out infinite alternate;
+  }
+
+  /* The script starts the number and the curve a day ago, so they wait for it
+     rather than show now, jump back and return. If it never comes, they
+     appear anyway. */
+  @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+    .number,
+    .day {
+      animation: appear 500ms var(--ease) 2s backwards;
+    }
+
+    .ready :is(.number, .day) {
+      animation-delay: 0s;
+    }
+  }
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+
+  .mist i:nth-child(1) {
+    top: 46%;
+    left: -4%;
+  }
+
+  .mist i:nth-child(2) {
+    top: 12%;
+    left: 34%;
+    height: 36%;
+    animation-duration: 34s;
+    animation-direction: alternate-reverse;
+  }
+
+  .mist i:nth-child(3) {
+    top: 60%;
+    left: 30%;
+    animation-duration: 41s;
+  }
+
+  @keyframes drift {
+    from {
+      transform: translateX(-16%);
+    }
+    to {
+      transform: translateX(20%);
+    }
+  }
+
+  /* Room for the sun and moon between the sentence and the horizon. */
+  .today {
+    margin-top: 124px;
+  }
+
+  .meta {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 44px to press, with the icon at the column's edge. */
+  .replay {
+    position: relative;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink-2);
+    cursor: pointer;
+  }
+
+  .replay::before {
+    content: '';
+    position: absolute;
+    inset: -13px;
+  }
+
+  .replay svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .replay .stop,
+  .replay.on .again {
+    display: none;
+  }
+
+  .replay.on .stop {
+    display: inline;
+  }
+
+  .replay:hover {
+    color: var(--blue);
+  }
+
+  .chart {
+    position: relative;
+    height: 190px;
+    margin-top: 1px;
+    cursor: crosshair;
+    touch-action: pan-y;
+  }
+
+  .chart svg,
+  .chart canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  .night {
+    fill: color-mix(in srgb, var(--ink) 4%, transparent);
+  }
+
+  .chart path {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .fell {
+    stroke: var(--blue);
+    stroke-width: 1.25;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .label {
+    position: absolute;
+    color: var(--ink-2);
+    font-size: 15px;
+    line-height: 1;
+    pointer-events: none;
+  }
+
+  .above {
+    transform: translate(-50%, -24px);
+  }
+
+  .below {
+    transform: translate(-50%, 11px);
+  }
+
+  .dot {
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    margin: -4px 0 0 -4px;
+    border-radius: 50%;
+    background: var(--blue);
+    box-shadow: 0 0 0 2px var(--bg);
+    pointer-events: none;
+  }
+
+  .cursor {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--line-strong);
+    pointer-events: none;
+  }
+
+  /* The slider over the chart: unseen, but there for a keyboard. */
+  .slide {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: crosshair;
+    touch-action: pan-y;
+  }
+
+  .day:has(.slide:focus-visible) {
+    outline: 2px solid var(--blue);
+    outline-offset: 3px;
+    border-radius: 2px;
+  }
+
+  .axis {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 8px;
+    color: var(--ink-3);
+    font-size: 15px;
+  }
+
+  /* Each month's name starts where the month does, to within a day or two. */
+  .quarters {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .readings {
+    margin: 22px 0 0;
+    font-size: 18px;
+  }
+
+  .readings div {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 11px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .readings dd {
+    margin: 0;
+    color: var(--ink-2);
+    text-align: right;
+  }
+
+  .year {
+    height: 200px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  /* A little wider than the year, so the first and last blades can lean. */
+  .year canvas {
+    position: absolute;
+    top: 0;
+    left: -16px;
+    width: calc(100% + 32px);
+    border: 0 solid;
+    border-color: var(--blue) transparent var(--bg);
+    outline: 0 solid var(--ink-3);
+    color: var(--ink);
+  }
+
+  .year canvas[hidden] {
+    display: none;
+  }
+
+  /* Still there for screen readers, once the script draws the same days. */
+  .year .drawn {
+    opacity: 0;
+  }
+
+  .year line {
+    stroke: color-mix(in srgb, var(--ink-3) 62%, var(--bg));
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .year .wet {
+    stroke: var(--blue);
+  }
+
+  .note {
+    margin-top: 14px;
+    color: var(--ink-3);
+    font-size: 16px;
+    text-wrap: pretty;
+  }
+
+  .colophon {
+    margin-top: 72px;
+  }
+
+  @media (max-width: 639px) {
+    .hero {
+      padding-top: 48px;
+    }
+
+    .hero .summary {
+      min-height: 4em;
+      font-size: 25px;
+    }
+
+    .today {
+      margin-top: 84px;
+    }
+
+    .readings {
+      font-size: 17px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .units::after,
+    .units button {
+      transition: none;
+    }
+
+    .mist i {
+      animation: none;
+    }
+  }
+</style>

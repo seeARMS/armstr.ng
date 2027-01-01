@@ -7,15 +7,18 @@
 // straight from the static files.
 //
 // It also answers byte-range requests for the share video (see video), rebuilds
-// the site when a post changes on Paragraph, and tells search engines which
-// pages changed (see scheduled).
+// the site when a post changes on Paragraph, tells search engines which pages
+// changed, and keeps the latest weather (see scheduled).
 import { handle } from '@astrojs/cloudflare/handler'
 import { getLiveContentVersion } from './lib/getAllArticles.js'
-import { submitChangedPages, type Store } from './lib/indexnow'
+import { submitChangedPages } from './lib/indexnow'
+import { sliced } from './lib/ranges'
 import { prefersMarkdown } from './lib/negotiate'
+import type { Store } from './lib/store'
+import { updateWeather, type WeatherEnv } from './lib/weather'
 
 type Handle = Parameters<typeof handle>
-type Env = Handle[1] & {
+type Env = Handle[1] & WeatherEnv & {
   /** The Workers Builds deploy hook for main, set as a Worker secret. */
   DEPLOY_HOOK_URL?: string
   /** The page hashes the cron last sent IndexNow (KV, see wrangler.jsonc). */
@@ -25,13 +28,15 @@ type Env = Handle[1] & {
 export default {
   /**
    * Every five minutes (triggers.crons in wrangler.jsonc): start a build when
-   * a post changed on Paragraph, and send IndexNow the pages this deployment
-   * changed. A failure in one doesn't stop the other.
+   * a post changed on Paragraph, send IndexNow the pages this deployment
+   * changed, and keep the weather station's latest reading. A failure in one
+   * doesn't stop the others.
    */
   async scheduled(_controller: unknown, env: Env) {
     const results = await Promise.allSettled([
       rebuildIfPostsChanged(env),
       env.INDEXNOW && submitChangedPages(env.ASSETS, env.INDEXNOW),
+      updateWeather(env),
     ])
     const errors = results.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []))
     if (errors.length) throw new AggregateError(errors, errors.map(String).join('; '))
@@ -98,24 +103,7 @@ async function page(request: Request, env: Handle[1], ctx: Handle[2]) {
  */
 async function video(request: Request, env: Handle[1]) {
   const file = await env.ASSETS.fetch(request.url)
-  const headers = new Headers(file.headers)
-  headers.set('accept-ranges', 'bytes')
-  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') ?? '')
-  if (!file.ok || !range)
-    return new Response(request.method === 'HEAD' ? null : file.body, { status: file.status, headers })
-
-  const body = await file.arrayBuffer()
-  const size = body.byteLength
-  // "bytes=a-b", "bytes=a-" (to the end) or "bytes=-n" (the last n).
-  const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]))
-  const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1
-  if (start > end || start >= size) {
-    headers.set('content-range', `bytes */${size}`)
-    return new Response(null, { status: 416, headers })
-  }
-  headers.set('content-range', `bytes ${start}-${end}/${size}`)
-  headers.set('content-length', String(end - start + 1))
-  return new Response(request.method === 'HEAD' ? null : body.slice(start, end + 1), { status: 206, headers })
+  return file.ok ? sliced(request, await file.arrayBuffer(), file.headers) : file
 }
 
 /** The Markdown file a request should get, if any, and the page it stands for. */

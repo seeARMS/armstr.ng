@@ -10,10 +10,12 @@
 // Ambient's API: https://github.com/ambient-weather/api-docs
 import type { CardWeather } from './card.ts'
 import { dateOf, dayText, midnightOf, minuteOf, timeText } from './clock.ts'
-import { falling, soFar, TRACE, wet } from './facts.ts'
+import { soFar } from './facts.ts'
 import type { FooterScene } from './footer-weather.ts'
+import { pressureChange, rainToday, TRACE, wet, withDrizzle } from './measures.ts'
 import { glyphOf, lightOf, liveWord } from './sentence.ts'
 import { moonText, sunAt, SUNSET, sunTimes } from './sky.ts'
+import type { Store } from './store.ts'
 import { degrees, depth, PACE, pace, type Units } from './units.ts'
 
 const API = 'https://rt.ambientweather.net/v1/devices'
@@ -65,14 +67,8 @@ export interface State {
   recent: Recent[]
   /** Every day so far, by date (2027-01-31). */
   days: Record<string, Day>
-  /** History still to fetch, newest first, a page each time the cron runs. */
-  gap?: { from: number; to: number }
-}
-
-/** A KV namespace, or anything with the same get and put. */
-export interface Store {
-  get(key: string, type: 'json'): Promise<unknown>
-  put(key: string, value: string): Promise<void>
+  /** Spans of history still to fetch, each from its end back, a page each time the cron runs. The last is fetched first. */
+  gaps?: { from: number; to: number }[]
 }
 
 export interface WeatherEnv {
@@ -126,7 +122,7 @@ export function merge(state: State | null, readings: Reading[]): State | null {
     now: latest,
     recent: [...recent.values()].filter((r) => r[0] > at - DAY - HOUR).sort((a, b) => a[0] - b[0]),
     days,
-    gap: state?.gap,
+    gaps: state?.gaps,
   }
 }
 
@@ -168,8 +164,9 @@ export async function updateWeather(env: WeatherEnv) {
   if (!station || !latest) return
 
   const since = state?.at ?? Date.parse(`${dateOf(latest.dateutc).slice(0, 4)}-01-01T08:00:00Z`)
-  let gap = state?.gap
-  if (latest.dateutc - since > 15 * MINUTE) gap = { from: Math.min(since, gap?.from ?? since), to: latest.dateutc }
+  const gaps = [...(state?.gaps ?? [])]
+  if (latest.dateutc - since > 15 * MINUTE) gaps.push({ from: since, to: latest.dateutc })
+  const gap = gaps.at(-1)
   if (!gap && latest.dateutc <= since) return
 
   let next = merge(state, [latest])
@@ -180,14 +177,18 @@ export async function updateWeather(env: WeatherEnv) {
     try {
       const page = (await ask(`/${station.macAddress}`, { limit: '288', endDate: String(gap.to) })) as Reading[]
       next = merge(next, page)
+      // A page looks back a day. With nothing in it the station was off then,
+      // and there can still be more before that.
       const oldest = Math.min(...page.map((r) => r.dateutc))
-      gap = page.length && oldest > gap.from && oldest < gap.to ? { from: gap.from, to: oldest } : undefined
+      gaps.pop()
+      const to = oldest < gap.to ? oldest : gap.to - DAY
+      if (to > gap.from) gaps.push({ from: gap.from, to })
     } catch (error) {
       // Keep the latest reading, and ask for the same page next time.
       failure = error
     }
   }
-  await store.put(KEY, JSON.stringify({ ...next, gap }))
+  await store.put(KEY, JSON.stringify({ ...next, gaps }))
   if (failure) throw failure
 }
 
@@ -218,16 +219,6 @@ export interface Step {
   sun: number | null
   /** "and raining". */
   word: string
-}
-
-/** The last day's readings, with rain between the gauge's tips (see falling). */
-function withDrizzle({ recent, now }: State) {
-  let rained = Number.NaN
-  return recent.map((r, i): Recent => {
-    if (r[6]) rained = r[0]
-    if (i === recent.length - 1 && now.lastRain) rained = Math.max(rained || 0, Date.parse(now.lastRain))
-    return r.with(6, falling(r[6], r[7], r[0] - rained)) as Recent
-  })
 }
 
 /** The weather every 15 minutes for the 24 hours up to the latest reading; null where the station was silent. */
@@ -269,10 +260,6 @@ function remark([at, temp, , wind, gust, , rain, humidity, sun]: Recent) {
   if (wind !== null && wind < 1 && (gust ?? 0) < 3) return 'and still'
   return `and ${temp < 45 ? 'cold' : temp < 55 ? 'chilly' : temp < 65 ? 'cool' : temp < 75 ? 'mild' : temp < 86 ? 'warm' : 'hot'}`
 }
-
-/** The latest reading, as the last of the day's. */
-const latest = (state: State) => withDrizzle(state).at(-1) as Recent
-const wordNow = (state: State) => remark(latest(state))
 
 /**
  * A curve through temperatures, in a box. It breaks where the station was
@@ -320,10 +307,7 @@ function windText(now: Reading, units: Units) {
 function pressureText(state: State, units: Units) {
   const pressure = state.now.baromrelin
   if (!isNumber(pressure)) return undefined
-  // Against three hours ago, as forecasters do.
-  const target = state.at - 3 * HOUR
-  const before = state.recent.findLast(([at, , p]) => p !== null && at <= target && at > target - HOUR)?.[2]
-  const change = isNumber(before) ? pressure - before : undefined
+  const change = pressureChange(state)
   const trend = change === undefined ? '' : Math.abs(change) < 0.04 ? 'steady' : change > 0 ? 'rising' : 'falling'
   // Until a station is set to sea level it gives the pressure where it stands,
   // which is wrong as weather and says how high up it is. Sea level in the Bay
@@ -334,8 +318,8 @@ function pressureText(state: State, units: Units) {
 }
 
 /** "It's 51° and still at my place in the Bay Area. It got up to 58° today, and it hasn't rained in six days." Live parts are marked (sentence.ts). */
-function summaryText(state: State, units: Units) {
-  return `It's *${degrees(state.now.tempf as number, units)}*${liveWord(wordNow(state))} at my place in the Bay Area. ${soFar(state, units)}`
+function summaryText(state: State, word: string, units: Units, now: number) {
+  return `It's *${degrees(state.now.tempf as number, units)}*${liveWord(word)} at my place in the Bay Area. ${soFar(state, units, now)}`
 }
 
 const isOnline = (state: State, now: number) => now - state.at < STALE
@@ -343,25 +327,47 @@ const isOnline = (state: State, now: number) => now - state.at < STALE
 /** What the footer shows, or null to show nothing. */
 export function footerWeather(state: State | null, now: number) {
   if (!state || !isOnline(state, now)) return null
-  const word = wordNow(state)
+  const word = remark(withDrizzle(state).at(-1) as Recent)
   const scene: FooterScene = word === 'and damp' ? 'mist' : (glyphOf(word, state.at, state.now.solarradiation) ?? 'air')
   return { temp: state.now.tempf as number, word, scene }
+}
+
+/** What was kept as it stood at a reading, by its minute, or null if that's no longer kept. */
+export function asOf(state: State, minute: number): State | null {
+  const isThen = (at: number) => Math.round(at / MINUTE) === minute
+  if (isThen(state.at)) return state
+  const end = state.recent.findLastIndex(([at]) => isThen(at))
+  if (end < 0) return null
+  const [at, tempf, baromrelin, windspeedmph, windgustmph, winddir, hourlyrainin, humidity, solarradiation] = state.recent[end].map((value) => value ?? undefined)
+  const { lastRain } = state.now
+  return {
+    ...state,
+    at: at as number,
+    now: {
+      dateutc: at as number,
+      tempf, baromrelin, windspeedmph, windgustmph, winddir, hourlyrainin, humidity, solarradiation,
+      lastRain: lastRain && Date.parse(lastRain) <= (at as number) ? lastRain : undefined,
+    },
+    recent: state.recent.slice(0, end + 1),
+  }
 }
 
 /** What the share card is drawn from (card.ts), or null while the station is offline. */
 export function cardWeather(state: State | null, now: number): CardWeather | null {
   if (!state || !isOnline(state, now)) return null
   const { tempf, windspeedmph, windgustmph, winddir, solarradiation } = state.now
+  const steps = lastDay(state)
+  const { word, rain } = steps.at(-1) as Step
   return {
     at: state.at,
     temp: tempf as number,
-    word: wordNow(state),
-    rain: latest(state)[6] ?? 0,
+    word,
+    rain,
     wind: windspeedmph ?? 0,
     gust: windgustmph ?? 0,
     dir: winddir ?? 270,
     sun: solarradiation ?? null,
-    temps: lastDay(state).map((step) => step && step.temp),
+    temps: steps.map((step) => step && step.temp),
   }
 }
 
@@ -380,15 +386,17 @@ export function pageWeather(state: State | null, now: number, units: Units = 'f'
     const last = state ? ` It last checked in on ${dayText(state.at)}, at ${timeText(state.at)}.` : ''
     return { ...shared, summary: `The weather station at my place in the Bay Area isn't reporting right now.${last}`, glyph: undefined, today: null }
   }
-  const rain = state.now.dailyrainin
+  const rain = rainToday(state)
+  const steps = lastDay(state)
+  const { word } = steps.at(-1) as Step
   const { rise, set } = sunTimes(midnightOf(state.at))
   return {
     ...shared,
-    summary: summaryText(state, units),
-    glyph: glyphOf(wordNow(state), state.at, state.now.solarradiation),
+    summary: summaryText(state, word, units, now),
+    glyph: glyphOf(word, state.at, state.now.solarradiation),
     today: {
       start: state.at - DAY,
-      steps: lastDay(state),
+      steps,
       nights: nights(state.at),
       rows: [
         { name: 'Wind', value: windText(state.now, units) },

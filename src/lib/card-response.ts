@@ -1,14 +1,14 @@
 // The share card for /weather, drawn from the latest reading (src/lib/card.ts):
 // /og/weather.png, and /og/weather.mp4 for iMessage, which plays it.
-// The page gives each reading's card its own address, so a new share shows the
-// weather as it is then. An address always answers with the latest, and each
-// reading is drawn once at each of Cloudflare's locations.
+// Each reading's card has its own address, which always answers with the same
+// one: players fetch a video in parts, which have to fit together. Each is drawn
+// once at each of Cloudflare's locations.
 import type { APIContext } from 'astro'
 import { env } from 'cloudflare:workers'
-import { drawCard, filmCard } from '@/lib/card'
+import { cardPath, drawCard, filmCard, type CardWeather } from '@/lib/card'
 import { unpackStamps } from '@/lib/png'
 import { sliced } from '@/lib/ranges'
-import { cardWeather, readWeather, type WeatherEnv } from '@/lib/weather'
+import { asOf, cardWeather, readWeather, type WeatherEnv } from '@/lib/weather'
 
 type Bindings = WeatherEnv & { ASSETS: { fetch(url: URL): Promise<Response> } }
 
@@ -23,26 +23,39 @@ async function lettering(url: URL, { ASSETS }: Bindings) {
 
 export async function respondWithCard({ url, request }: APIContext, kind: 'png' | 'mp4') {
   const bindings = env as unknown as Bindings
-  let state = await readWeather(bindings)
-  let now = Date.now()
-  const sample = url.searchParams.get('sample')
-  if (import.meta.env.DEV && (sample || !state)) ({ state, now } = (await import('@/lib/weather-sample')).sample(sample))
-  const weather = cardWeather(state, now)
-  if (!weather) {
-    if (kind === 'mp4') return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } })
-    return new Response(null, { status: 302, headers: { Location: '/og/weather.jpg', 'Cache-Control': 'no-store' } })
+  const units = url.searchParams.get('units') === 'c' ? 'c' : 'f'
+  const minute = Number(url.searchParams.get('at'))
+  const respond = async (card: Response) => (kind === 'mp4' ? sliced(request, await card.arrayBuffer(), card.headers) : card)
+  const draw = async (weather: CardWeather) => {
+    type ??= await lettering(url, bindings)
+    return new Response(kind === 'mp4' ? filmCard(weather, type, units) : await drawCard(weather, type, units), {
+      headers: { 'Content-Type': kind === 'mp4' ? 'video/mp4' : 'image/png', 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' },
+    })
   }
 
-  const units = url.searchParams.get('units') === 'c' ? 'c' : 'f'
   const cache = import.meta.env.DEV ? undefined : (caches as unknown as { default: Cache }).default
-  const key = new URL(`/og/weather.${kind}?at=${weather.at}&units=${units}`, url).href
-  let card = await cache?.match(key)
-  if (!card) {
-    type ??= await lettering(url, bindings)
-    card = new Response(kind === 'mp4' ? filmCard(weather, type, units) : await drawCard(weather, type, units), {
-      headers: { 'Content-Type': kind === 'mp4' ? 'video/mp4' : 'image/png', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' },
-    })
-    await cache?.put(key, card.clone())
+  const key = new URL(cardPath(kind, minute * 60_000, units), url).href
+  const drawn = await cache?.match(key)
+  if (drawn) return respond(drawn)
+
+  let state = await readWeather(bindings)
+  const sample = url.searchParams.get('sample')
+  if (import.meta.env.DEV && (sample || !state)) {
+    const made = (await import('@/lib/weather-sample')).sample(sample)
+    const weather = cardWeather(made.state, made.now)
+    if (weather) return respond(await draw(weather))
+    state = null
   }
-  return kind === 'mp4' ? sliced(request, await card.arrayBuffer(), card.headers) : card
+
+  const then = state && asOf(state, minute)
+  const weather = then && cardWeather(then, then.at)
+  if (weather) {
+    const card = await draw(weather)
+    await cache?.put(key, card.clone())
+    return respond(card)
+  }
+  // No reading has this address, or it's more than a day old: send it to the latest.
+  const latest = cardWeather(state, Date.now())
+  if (!latest && kind === 'mp4') return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } })
+  return new Response(null, { status: 302, headers: { Location: latest ? cardPath(kind, latest.at, units) : '/og/weather.jpg', 'Cache-Control': 'no-store' } })
 }

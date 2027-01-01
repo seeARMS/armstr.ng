@@ -877,8 +877,8 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
     dark: boolean
   }
   const flying: Leaf[] = []
-  const newLeaf = (way: number, anywhere: boolean, down: number): Leaf => ({
-    x: anywhere ? between(0, 1) * width : way > 0 ? -20 : width + 20,
+  const newLeaf = (way: number, down: number): Leaf => ({
+    x: way > 0 ? -20 : width + 20,
     y: down + between(-0.15, 0.75) * height,
     vx: 0,
     vy: 0,
@@ -893,7 +893,7 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
   /** Leaves on the wind. They catch on letters and rules in a lull, and the next gust takes them. */
   function leaves(dt: number, blowing: number, way: number, down: number, seconds: number) {
     const count = Math.round(ramp(now.wind, 3, 17) * 26 * clamp(width / 1100, 0.45, 1.3) * (1 - 0.6 * ramp(now.rain, 0, 0.2)))
-    if (flying.length < count && Math.random() < dt * 6) flying.push(newLeaf(way, false, down))
+    if (flying.length < count && Math.random() < dt * 6) flying.push(newLeaf(way, down))
     const { ink, soft } = colors()
     for (let i = flying.length - 1; i >= 0; i--) {
       const leaf = flying[i]
@@ -929,7 +929,7 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
       }
       if (leaf.x < -60 || leaf.x > width + 60 || y > height + 40 || y < -height * 0.4) {
         if (flying.length > count) flying.splice(i, 1)
-        else Object.assign(leaf, { caught: undefined }, newLeaf(way, false, down))
+        else Object.assign(leaf, { caught: undefined }, newLeaf(way, down))
         continue
       }
       const shiver = leaf.caught === undefined ? 0 : Math.sin(seconds * 13 + leaf.size * 7) * 0.012 * blowing

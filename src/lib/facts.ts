@@ -9,9 +9,10 @@
 //
 // To add one, add it to FACTS. Live parts go in *stars* (see sentence.ts).
 import { dateOf, midnightOf, minuteOf } from './clock.ts'
+import { pressureChange, rainToday, wet, withDrizzle } from './measures.ts'
 import { moonAt, sunTimes, turnOf } from './sky.ts'
 import { degrees, depth, PACE, pace, type Units } from './units.ts'
-import type { Day, State } from './weather.ts'
+import type { Day, Recent, State } from './weather.ts'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -27,18 +28,6 @@ interface Fact {
   aside?: boolean
 }
 
-/**
- * Rain falling at a reading, in inches an hour. The gauge is a bucket that tips
- * at every hundredth of an inch, so in a drizzle the station says 0 between
- * tips: rain within half an hour still counts, as a trace, while the air is soaked.
- */
-export const TRACE = 0.01
-export const falling = (rate: number | null | undefined, humidity: number | null | undefined, sinceRain: number) =>
-  rate || ((humidity ?? 0) >= 90 && sinceRain >= 0 && sinceRain <= 30 * MINUTE ? TRACE : 0)
-
-/** Enough rain to write down: 0.01 inches, once rounded. */
-export const wet = (rain: number | undefined) => typeof rain === 'number' && rain >= 0.005
-
 const NUMBERS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
 const ORDINALS = ['', '', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']
 const count = (n: number, unit: string) => `${NUMBERS[n] ?? n} ${unit}${n === 1 ? '' : 's'}`
@@ -53,8 +42,8 @@ const streak = (days: Day[], holds: (day: Day) => boolean) => {
   return end < 0 ? days.length : end
 }
 
-/** What the facts are told from. */
-function gather(state: State, units: Units) {
+/** What the facts are told from. `time` is when they're read, a little after the reading. */
+function gather(state: State, units: Units, time: number) {
   const { at, now, recent, days } = state
   const date = dateOf(at)
   const dateBefore = (n: number) => new Date(Date.parse(date) - n * DAY).toISOString().slice(0, 10)
@@ -63,28 +52,32 @@ function gather(state: State, units: Units) {
   const past: Day[] = []
   for (let n = 1; days[dateBefore(n)]; n++) past.push(days[dateBefore(n)])
   past.pop()
-  /** The temperature or pressure some time ago, if the station was up then. */
-  const ago = (time: number, field: 1 | 2, slack = 15 * MINUTE) => {
-    const near = recent.filter((r) => r[field] !== null && Math.abs(r[0] - (at - time)) <= slack)
-    return near.length ? near.reduce((a, b) => (Math.abs(b[0] - (at - time)) < Math.abs(a[0] - (at - time)) ? b : a))[field] : undefined
+  /** The temperature some time ago, if the station was up then. */
+  const ago = (span: number) => {
+    const off = ([then]: Recent) => Math.abs(then - (at - span))
+    const near = recent.filter((r) => off(r) <= 15 * MINUTE)
+    return near.length ? near.reduce((a, b) => (off(b) < off(a) ? b : a))[1] : undefined
   }
   const midnight = midnightOf(at)
-  const rain = now.dailyrainin ?? 0
   const dayOfYear = (Date.parse(date) - Date.parse(`${date.slice(0, 4)}-01-01`)) / DAY
+  /** Whether there's a record of every day this year, and enough of them to compare. */
+  const wholeYear = dayOfYear >= 60 && past.length >= dayOfYear - 1
   return {
-    units, at, now, days, past, ago, midnight, rain,
+    units, at, time, now, days, past, ago, midnight, wholeYear,
+    rain: rainToday(state) ?? 0,
+    pressureChange: pressureChange(state),
     temp: now.tempf as number,
     today: days[date],
     dateBefore,
     minute: minuteOf(at),
-    raining: falling(now.hourlyrainin, now.humidity, at - Date.parse(now.lastRain ?? '')) > 0,
+    raining: Boolean(withDrizzle(state).at(-1)?.[6]),
     windy: (now.windspeedmph ?? 0) >= 15 || (now.windgustmph ?? 0) >= 25,
     sun: sunTimes(midnight),
     dayOfMonth: Number(date.slice(8)),
-    /** Whether every day this year so far passes, once there's enough of the year for that to mean something. */
+    /** Whether every day this year so far passes. */
     allYear: (holds: (day: Day) => boolean) => {
       const earlier = Object.entries(days).filter(([d]) => d.slice(0, 4) === date.slice(0, 4) && d !== date)
-      return dayOfYear >= 60 && past.length >= dayOfYear - 1 && earlier.every(([, day]) => holds(day))
+      return wholeYear && earlier.every(([, day]) => holds(day))
     },
     dayOfYear,
   }
@@ -119,23 +112,23 @@ export const FACTS: Record<string, Tell> = {
   swing: ({ today, minute, units }) =>
     minute >= 720 && today[1] - today[0] >= 28 && { score: 44, text: `*${gap(today[1] - today[0], units)}* above the low`, aside: true },
   yesterday: ({ temp, ago, units }) => {
-    const then = ago(DAY, 1)
+    const then = ago(DAY)
     if (typeof then !== 'number') return
     const by = temp - then
     if (Math.abs(by) >= 8) return { score: 42 + Math.min(20, (Math.abs(by) - 8) * 2), text: `it's *${gap(by, units)}* ${by > 0 ? 'warmer' : 'colder'} than this time yesterday` }
     return Math.abs(by) < 0.5 && { score: EVERYDAY, text: 'it was *just the same* this time yesterday' }
   },
   lastHour: ({ temp, ago, units }) => {
-    const then = ago(HOUR, 1)
+    const then = ago(HOUR)
     if (typeof then !== 'number' || Math.abs(temp - then) < 5) return
     return { score: 64, text: `it's ${temp > then ? 'warmed up' : 'dropped'} *${gap(temp - then, units)}* in the last hour` }
   },
   sinceSunset: ({ temp, at, sun, ago, units }) => {
-    const then = at > sun.set + HOUR ? ago(at - sun.set, 1) : undefined
+    const then = at > sun.set + HOUR ? ago(at - sun.set) : undefined
     return typeof then === 'number' && then - temp >= 8 && { score: 43, text: `it's dropped *${gap(then - temp, units)}* since sunset` }
   },
   sinceSunrise: ({ temp, at, sun, ago, minute, units }) => {
-    const then = at > sun.rise + HOUR && minute < 720 ? ago(at - sun.rise, 1) : undefined
+    const then = at > sun.rise + HOUR && minute < 720 ? ago(at - sun.rise) : undefined
     return typeof then === 'number' && temp - then >= 10 && { score: 41, text: `it's warmed up *${gap(temp - then, units)}* since sunrise` }
   },
   lastYear: ({ days, at, minute, units }) => {
@@ -155,10 +148,10 @@ export const FACTS: Record<string, Tell> = {
     const [lo, hi] = [Math.min(...week.map((day) => day[0])), Math.max(...week.map((day) => day[1]))]
     return { score: EVERYDAY, text: `it's been between *${degrees(lo, units)}* and *${degrees(hi, units)}* all week` }
   },
-  record: ({ days, today, past, at, units }) => {
+  record: ({ days, today, wholeYear, at, units }) => {
     const year = dateOf(at).slice(0, 4)
     const [date, day] = Object.entries(days).filter(([d]) => d.startsWith(year)).reduce((a, b) => (b[1][1] > a[1][1] ? b : a))
-    return past.length >= 60 && day !== today && { score: EVERYDAY, text: `the warmest day this year was *${degrees(day[1], units)}*, on *${monthDay.format(Date.parse(date))}*` }
+    return wholeYear && day !== today && { score: EVERYDAY, text: `the warmest day this year was *${degrees(day[1], units)}*, on *${monthDay.format(Date.parse(date))}*` }
   },
 
   // Rain
@@ -199,12 +192,8 @@ export const FACTS: Record<string, Tell> = {
     typeof now.windgustmph === 'number' && minute >= 900 && today[3] <= 7 && { score: EVERYDAY, text: `no gust has topped *${pace(Math.ceil(today[3]), units)} ${PACE[units]}* all day` },
 
   // Air
-  pressure: ({ now, ago }) => {
-    const then = ago(3 * HOUR, 2)
-    if (typeof then !== 'number' || typeof now.baromrelin !== 'number') return
-    const by = now.baromrelin - then
-    return Math.abs(by) >= 0.09 && { score: by < 0 ? 59 : 40, text: `the pressure is *${by < 0 ? 'falling' : 'rising'} fast*` }
-  },
+  pressure: ({ pressureChange: by = 0 }) =>
+    Math.abs(by) >= 0.09 && { score: by < 0 ? 59 : 40, text: `the pressure is *${by < 0 ? 'falling' : 'rising'} fast*` },
   dryAir: ({ now }) => typeof now.humidity === 'number' && now.humidity <= 20 && { score: 48, text: `the air is *very dry*, at ${Math.round(now.humidity)}% humidity` },
   dampAir: ({ now, raining }) => !raining && (now.humidity ?? 0) >= 97 && { score: 40, text: 'the air is holding *all the water it can*' },
 
@@ -236,9 +225,9 @@ export const FACTS: Record<string, Tell> = {
     }
     return
   },
-  laterSunset: ({ at, sun, midnight, dayOfYear }) => {
+  laterSunset: ({ time, sun, midnight, dayOfYear }) => {
     const hour = Math.floor(minuteOf(sun.set) / 60)
-    if (at > sun.set || dayOfYear > 170 || hour < 18 || minuteOf(sunTimes(midnightOf(midnight - 12 * HOUR)).set) >= hour * 60) return
+    if (time > sun.set || dayOfYear > 170 || hour < 18 || minuteOf(sunTimes(midnightOf(midnight - 12 * HOUR)).set) >= hour * 60) return
     return { score: 61, text: `the sun sets after *${hour - 12} pm* for the first time this year` }
   },
   daylight: ({ midnight, sun }) => {
@@ -246,20 +235,20 @@ export const FACTS: Record<string, Tell> = {
     const by = Math.round((sun.set - sun.rise - (week.set - week.rise)) / MINUTE)
     return Math.abs(by) >= 3 && { score: EVERYDAY, text: `the day is *${Math.abs(by)} minutes* ${by > 0 ? 'longer' : 'shorter'} than a week ago` }
   },
-  hours: ({ at, sun }) => {
+  hours: ({ time, sun }) => {
     const minutes = Math.round((sun.set - sun.rise) / MINUTE)
-    return { score: EVERYDAY, text: `the sun ${at > sun.set ? 'was' : 'is'} up for *${Math.floor(minutes / 60)} hours and ${minutes % 60} minutes*` }
+    return { score: EVERYDAY, text: `the sun ${time > sun.set ? 'was' : 'is'} up for *${Math.floor(minutes / 60)} hours and ${minutes % 60} minutes*` }
   },
-  sunSoon: ({ at, sun }) => {
-    const [name, next] = at < sun.rise ? ['sunrise', sun.rise] : ['sunset', sun.set]
-    const minutes = Math.round((next - at) / (5 * MINUTE)) * 5
+  sunSoon: ({ time, sun }) => {
+    const [name, next] = time < sun.rise ? ['sunrise', sun.rise] : ['sunset', sun.set]
+    const minutes = Math.round((next - time) / (5 * MINUTE)) * 5
     return minutes >= 10 && minutes <= 45 && { score: 42, text: `${name} is in *${minutes} minutes*` }
   },
 }
 
 /** Every fact that's true now, the one to tell first. */
-export function factsNow(state: State, units: Units) {
-  const known = gather(state, units)
+export function factsNow(state: State, units: Units, time = state.at) {
+  const known = gather(state, units, time)
   const facts = Object.entries(FACTS).flatMap(([name, tell]) => {
     const fact = tell(known)
     return fact ? [{ name, ...fact }] : []
@@ -270,7 +259,7 @@ export function factsNow(state: State, units: Units) {
 }
 
 /** "It got up to *58°* today, and it hasn't rained in *six days*." */
-export function soFar(state: State, units: Units) {
+export function soFar(state: State, units: Units, time = state.at) {
   const [lo, hi] = state.days[dateOf(state.at)]
   // Before noon the day's high is still to come.
   const morning = minuteOf(state.at) < 720
@@ -281,7 +270,7 @@ export function soFar(state: State, units: Units) {
     : morning
       ? `It got down to *${extreme}* overnight`
       : `It got up to *${extreme}* today`
-  const fact = factsNow(state, units)[0] as Fact | undefined
+  const fact = factsNow(state, units, time)[0] as Fact | undefined
   if (!fact) return `${start}.`
   return `${start},${fact.aside && !there ? '' : ' and'} ${fact.text}.`
 }

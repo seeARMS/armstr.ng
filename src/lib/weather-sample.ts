@@ -1,4 +1,5 @@
 // Made-up weather, for `npm run dev` only, where there's no station to read.
+import { dateOf } from './clock'
 import { sunAt } from './sky'
 import type { State } from './weather'
 
@@ -59,8 +60,7 @@ export function sample(kind: string | null): { state: State; now: number } {
     const lo = 41 + 16 * summer + drift * 0.45 + (rainy ? 3 : 0)
     days[new Date(first + day * DAY).toISOString().slice(0, 10)] = [lo, 58 + 23 * summer + drift - (rainy ? 4 : 0), rainy ? 0.4 : 0, 18]
   }
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(at)
-  days[today] = [k.lo, k.hi, k.rain, k.gust + 5]
+  days[dateOf(at)] = [k.lo, k.hi, k.rain, k.gust + 5]
 
   return {
     now,

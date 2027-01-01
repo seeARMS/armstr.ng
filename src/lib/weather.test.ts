@@ -7,7 +7,7 @@ import { moonText, placeOf, sunTimes, turnOf } from './sky.ts'
 import { sliced } from './ranges.ts'
 import { glyphOf, plain, sentenceHtml } from './sentence.ts'
 import { unitsFor } from './units.ts'
-import { cardWeather, curve, footerWeather, merge, nights, pageWeather, updateWeather, type Day, type Reading, type State } from './weather.ts'
+import { asOf, cardWeather, curve, footerWeather, merge, nights, pageWeather, updateWeather, type Day, type Reading, type State } from './weather.ts'
 
 const MINUTE = 60_000
 const DAY = 1440 * MINUTE
@@ -36,6 +36,14 @@ test("yesterday's rain isn't counted again just after midnight", () => {
   ])
   assert.equal(state?.days['2027-01-09'][2], 0.5)
   assert.deepEqual(state?.days['2027-01-10'].slice(0, 3), [49, 50, 0])
+  // Nor said to have fallen today, while the station still says so.
+  const early = merge(null, [
+    { dateutc: midnight - MINUTE, tempf: 50, dailyrainin: 0.5 },
+    { dateutc: midnight + MINUTE, tempf: 50, dailyrainin: 0.5 },
+  ])
+  const page = pageWeather(early, midnight + MINUTE)
+  assert.doesNotMatch(page.summary, /rain/)
+  assert.match(JSON.stringify(page.today?.rows), /"Rain today","value":"None"/)
 })
 
 test('goes offline after 30 minutes', () => {
@@ -109,6 +117,36 @@ test('compares only with days it has a whole record of', () => {
   const state = history(NOW, {}, [45, 72, 0, 12], days(20))
   delete state.days['2027-01-07']
   assert.ok(!factsNow(state, 'f').some(({ name }) => name === 'warmest'))
+})
+
+test('names the warmest day of the year only with every day on record', () => {
+  const JUNE = Date.parse('2027-06-25T22:00:00Z')
+  const told = (count: number) => factsNow(history(JUNE, {}, [45, 60, 0, 12], days(count, [45, 71, 0, 12])), 'f').some(({ name }) => name === 'record')
+  assert.ok(told(176))
+  assert.ok(!told(150))
+})
+
+test('counts down to sunset from now, not from the reading', () => {
+  const state = merge(null, [...readings(NOW - 5 * MINUTE, 200), { dateutc: NOW, tempf: 51, windspeedmph: 3 }])
+  assert.match(plain(pageWeather(state, NOW).summary), /sunset is in 30 minutes/)
+  assert.match(plain(pageWeather(state, NOW + 15 * MINUTE).summary), /sunset is in 15 minutes/)
+  assert.doesNotMatch(plain(pageWeather(state, NOW + 29 * MINUTE).summary), /sunset/)
+})
+
+test('a reading keeps its share card once there are newer ones', () => {
+  const before = merge(null, readings(NOW, 300, { windspeedmph: 6, humidity: 97, hourlyrainin: 0.02 })) as State
+  const after = merge(before, [{ dateutc: NOW + 5 * MINUTE, tempf: 70 }]) as State
+  const then = asOf(after, NOW / MINUTE) as State
+  assert.deepEqual(cardWeather(then, NOW), cardWeather(before, NOW))
+  assert.equal(asOf(after, NOW / MINUTE + 1), null)
+  assert.equal(asOf(after, NOW / MINUTE + 5), after)
+})
+
+test('the sentence and the table agree on the pressure', () => {
+  const at = (minutes: number, baromrelin: number): Reading => ({ dateutc: NOW - minutes * MINUTE, tempf: 50, baromrelin })
+  const state = merge(null, [at(190, 30), at(175, 30.2), at(0, 30)]) as State
+  assert.ok(!factsNow(state, 'f').some(({ name }) => name === 'pressure'))
+  assert.match(JSON.stringify(pageWeather(state, NOW).today?.rows), /30\.00 in, steady/)
 })
 
 test('quiet days take turns, and a day keeps to its fact', () => {
@@ -284,14 +322,40 @@ test('fills in the year from history, a page per run, without leaking keys', asy
   assert.equal((JSON.parse(kept ?? '') as State).at, NOW)
   historyStatus = 200
 
-  for (let run = 1; run <= 5; run++) {
+  // It asks back to January 1, as a day without readings can have some before it.
+  for (let run = 1; run <= 14; run++) {
     latest = NOW + run * 5 * MINUTE
     await updateWeather(env)
   }
   const state = JSON.parse(kept ?? '') as State
-  assert.equal(state.gap, undefined)
-  assert.equal(pages.length, 5)
+  assert.deepEqual(state.gaps, [])
+  assert.ok(pages.length >= 11 && pages.length <= 12, String(pages.length))
   assert.deepEqual(Object.keys(state.days).sort(), ['2027-01-08', '2027-01-09', '2027-01-10'])
   assert.ok(state.recent.length >= 288 && state.recent.length < 310)
   assert.doesNotMatch(kept ?? '', /AA:BB|Home|secret/)
+})
+
+test('fills in history across an outage, and while new gaps come up', async () => {
+  let kept: string | undefined
+  const store = { get: async () => (kept ? JSON.parse(kept) : null), put: async (_: string, value: string) => void (kept = value) }
+  const env = { WEATHER: store, AMBIENT_API_KEY: 'a', AMBIENT_APPLICATION_KEY: 'b' }
+  let latest = NOW
+  mock.method(globalThis, 'setTimeout', (run: () => void) => queueMicrotask(run))
+  // A station that reports every 30 minutes, and was off from January 5 to 7.
+  const off = (at: number) => at > NOW - 5 * DAY && at < NOW - 2.5 * DAY
+  mock.method(globalThis, 'fetch', async (address: string) => {
+    const url = new URL(address)
+    if (url.pathname === '/v1/devices') return Response.json([{ macAddress: 'AA:BB', lastData: { dateutc: latest, tempf: 50 } }])
+    const end = Number(url.searchParams.get('endDate'))
+    const page = []
+    for (let at = latest; at > end - DAY; at -= 30 * MINUTE) if (at <= end && !off(at)) page.push({ dateutc: at, tempf: 50 })
+    return Response.json(page)
+  })
+  for (let run = 0; run < 24; run++) {
+    latest = NOW + Math.floor(run / 6) * 30 * MINUTE
+    await updateWeather(env)
+  }
+  const state = JSON.parse(kept ?? '') as State
+  assert.deepEqual(state.gaps, [])
+  assert.deepEqual(Object.keys(state.days).filter((date) => date > '2027').sort().slice(0, 5), ['2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05'])
 })

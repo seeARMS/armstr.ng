@@ -4,7 +4,7 @@
 // The Markdown version of this page (weather.md.ts) repeats its copy; change both.
 import { env } from 'cloudflare:workers'
 import Layout from '@/layouts/Layout.astro'
-import { cardAlt } from '@/lib/card'
+import { cardAlt, cardPath } from '@/lib/card'
 import { breadcrumbs } from '@/lib/schema'
 import { sentenceHtml } from '@/lib/sentence'
 import { degrees, unitsFor } from '@/lib/units'
@@ -23,7 +23,6 @@ const units = unitsFor(Astro.request)
 const f = pageWeather(state, now, 'f')
 const c = pageWeather(state, now, 'c')
 const { today, year, days, length } = f
-// Shared, the page shows the weather as it was then: a new address for each reading, so no one keeps an old card.
 const card = cardWeather(state, now)
 const either = (inF: string, inC: string) => ({ 'data-f': inF, 'data-c': inC })
 const heat = (temp: number) => either(degrees(temp, 'f'), degrees(temp, 'c'))
@@ -68,14 +67,14 @@ for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(
 <Layout
   title="Weather"
   description="Live weather from Colin Armstrong's home station in the San Francisco Bay Area: temperature, wind, rain and pressure, and each day of the year so far."
-  image={card ? `/og/weather.png?at=${Math.round(card.at / 60_000)}&units=${units}` : '/og/weather.jpg'}
-  video={card && `/og/weather.mp4?at=${Math.round(card.at / 60_000)}&units=${units}`}
+  image={card ? cardPath('png', card.at, units) : '/og/weather.jpg'}
+  video={card && cardPath('mp4', card.at, units)}
   imageAlt={card ? cardAlt(card, units) : 'Weather — from a small station at my place in the Bay Area'}
   schema={[breadcrumbs([{ name: 'Weather', path: '/weather' }])]}
 >
   <!-- The sky, drawn by src/lib/weather-scene.ts. -->
   <canvas class="sky" data-sky aria-hidden="true"></canvas>
-  <div class="container weather" data-now={now}>
+  <div class="container weather" data-now={now} data-units={units}>
     <header class:list={['hero', { off: !last }]} data-hero>
       <div class="title">
         <h1>Weather</h1>
@@ -191,6 +190,7 @@ for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(
 
 <script>
   import { createField, createScene, type FieldDay, type Moment } from '@/lib/weather-scene'
+  import { timeText } from '@/lib/clock'
   import { glyphOf, liveWord, plain, sentenceHtml, type Glyph } from '@/lib/sentence'
   import { chooseUnits, chosenUnits, degrees, type Units } from '@/lib/units'
   import type { Step } from '@/lib/weather'
@@ -213,7 +213,7 @@ for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(
   }
   const newest = steps.length - 1
   const switcher = find<HTMLElement>('[data-units]')
-  let units = (switcher?.dataset.units ?? 'f') as Units
+  let units = (page?.dataset.units ?? 'f') as Units
 
   /** A step of the day, or a point between two, as the sky draws it. Nothing but the sky when the station is offline. */
   const momentAt = (i: number): Moment => {
@@ -248,6 +248,9 @@ for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(
         )
       : undefined
   mist?.style.setProperty('--mist', String(mistAt(newest)))
+
+  // A page from the browser's cache may be from before the last switch.
+  const chosen = chosenUnits(document.cookie)
 
   // The year ---------------------------------------------------------------
 
@@ -297,7 +300,6 @@ for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(
   const replay = find<HTMLButtonElement>('[data-replay]')
   const hint = find<HTMLElement>('[data-hint]')
   if (day && number && summary && dot && cursor && slide && replay) {
-    const clock = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' })
     const words = () => summary.dataset[units] ?? ''
     let written = words()
     /** Writes the sentence, its drawing in step with the one it replaces. */
@@ -342,8 +344,7 @@ for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(
       const step = steps[Math.round(i)]
       if (!step) return
       const at = start + Math.round(i) * STEP
-      const time = clock.format(at).replace(/\s?([AP])M$/, (_, x: string) => ` ${x.toLowerCase()}m`)
-      const then = `At *${time}* it was *${degrees(step.temp, units)}*${liveWord(step.word)}.`
+      const then = `At *${timeText(at)}* it was *${degrees(step.temp, units)}*${liveWord(step.word)}.`
       slide.setAttribute('aria-valuetext', plain(then))
       write(then, glyphOf(step.word, at, step.sun))
     }
@@ -471,10 +472,8 @@ for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(
       run()
     })
 
-    // A page from the browser's cache may be from before the last switch.
-    const chosen = chosenUnits(document.cookie)
     if (chosen && chosen !== units) speak(chosen, false)
-  }
+  } else units = chosen ?? units
   page?.classList.add('ready')
 </script>
 

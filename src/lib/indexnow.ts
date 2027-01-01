@@ -14,6 +14,7 @@
 // Cloudflare's Crawler Hints is on for the zone, but showed no sign of telling
 // anyone about this site's pages, which come from Workers static assets
 // (checked 2026-12-01).
+import type { Store } from './store.ts'
 
 /** Search engines fetch https://armstr.ng/<key>.txt to check that a submission came from this site (src/pages/[key].txt.ts). */
 export const INDEXNOW_KEY = 'b89ba864d5b9211198b5f9c724c55a94'
@@ -45,12 +46,6 @@ interface State {
 
 /** Worth trying again later: a 429, a server error, or no answer (0). */
 const retryable = (status: number) => status === 0 || status === 429 || status >= 500
-
-/** The INDEXNOW KV namespace, or anything with the same get and put. */
-export interface Store {
-  get(key: string, type: 'json'): Promise<unknown>
-  put(key: string, value: string): Promise<void>
-}
 
 /** The ASSETS binding: the built site's static files. */
 interface Assets {

@@ -446,3 +446,6 @@ export function filmCard(weather: CardWeather, type: Record<string, Stamp>, unit
 
 export const cardAlt = ({ temp, word }: Pick<CardWeather, 'temp' | 'word'>, units: Units) =>
   `${degrees(temp, units)} ${word} at my place in the Bay Area`
+
+/** The card's address, one for each reading, so a new share shows the weather as it is then. */
+export const cardPath = (kind: 'png' | 'mp4', at: number, units: Units) => `/og/weather.${kind}?at=${Math.round(at / 60_000)}&units=${units}`

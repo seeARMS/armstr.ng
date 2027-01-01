@@ -11,9 +11,10 @@
 // changed, and keeps the latest weather (see scheduled).
 import { handle } from '@astrojs/cloudflare/handler'
 import { getLiveContentVersion } from './lib/getAllArticles.js'
-import { submitChangedPages, type Store } from './lib/indexnow'
+import { submitChangedPages } from './lib/indexnow'
 import { sliced } from './lib/ranges'
 import { prefersMarkdown } from './lib/negotiate'
+import type { Store } from './lib/store'
 import { updateWeather, type WeatherEnv } from './lib/weather'
 
 type Handle = Parameters<typeof handle>

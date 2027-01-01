@@ -1,11 +1,17 @@
 // What moves on /weather. The scene is the sky behind the whole page, looking
 // south: the sun, moon and stars where they really are, and the rain and wind
-// as the station measured them. Rain lands on what's printed on the page: the
-// big temperature, the rules, and the footer. The field is the year's chart,
-// whose lines lean in the wind like grass.
+// as the station measured them. Rain lands on every letter on the page, and
+// gathers on the temperature and the sentence (weather-pools.ts). The field is
+// the year's chart, whose lines lean in the wind like grass.
+//
+// There are two canvases. What belongs to a place on the page is drawn on the
+// sheet, which scrolls with it: iOS scrolls before scripts hear of it, so
+// anything that had to keep up would trail behind. What's in the air is drawn
+// on the other, which stays with the window.
 import moonPhoto from '@/assets/moon.webp'
 import { moonAt, placeOf, project, sunAt, sunTimes, type Place } from './sky'
 import { figures, stars } from './stars'
+import { drawPool, findPools, flow, isWet, keepWater, meets, soak, type Pool } from './weather-pools'
 
 /** The weather at a moment, as the scene draws it. */
 export interface Moment {
@@ -58,13 +64,16 @@ function surface(canvas: HTMLCanvasElement) {
       dark: r + g + b > 380,
     }
   }
-  const resize = () => {
+  const resize = (height = canvas.clientHeight) => {
     const ratio = Math.min(devicePixelRatio, 2)
     const width = canvas.clientWidth
-    const height = canvas.clientHeight
-    canvas.width = Math.round(width * ratio)
-    canvas.height = Math.round(height * ratio)
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
+    const [w, h] = [Math.round(width * ratio), Math.round(height * ratio)]
+    // Setting these clears the canvas, even to what they were.
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w
+      canvas.height = h
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
+    }
     return { width, height }
   }
   recolor()
@@ -81,36 +90,22 @@ function onTheme(run: () => void) {
 interface Drop {
   x: number
   y: number
-  /** 0 far away, 1 close. Only close drops land on the number, and the closest on the rules. */
+  /** 0 far away, 1 close. Only close drops land on anything. */
   near: number
 }
 
-/** A rule on the page, and the film of water on it. */
-interface Ledge {
-  left: number
-  right: number
-  y: number
-  /** How deep the water is, in pixels. */
-  wet: number
-  stirred: boolean
-  /** The water's surface, cell by cell: how far it's above or below level, and how fast it's moving. */
-  rise: Float32Array
-  speed: Float32Array
-}
-/** Where something falling lands, from the top of the window, and what on. */
+/** Where something falling lands, from the top of the page, and the water it lands in. */
 interface Landing {
   y: number
-  number?: boolean
-  ledge?: Ledge
+  pool?: Pool
 }
-const CELL = 4
 const COLUMN = 3
 
 export interface SceneParts {
   /** The big temperature, which rain lands on. */
   number: HTMLElement | null
-  /** What else rain lands on: things with a rule along the top or bottom. */
-  ledges: { element: Element; edge: 'top' | 'bottom' }[]
+  /** Words on the sheet, which water gathers on. */
+  words: Element[]
   /** Everything else that's printed: rain and leaves land on its letters. */
   printed: Element[]
   /** Its bottom is the horizon. */
@@ -120,8 +115,9 @@ export interface SceneParts {
   still: boolean
 }
 
-export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first: Moment) {
+export function createScene(canvas: HTMLCanvasElement, page: HTMLCanvasElement, parts: SceneParts, first: Moment) {
   const { ctx, resize, recolor, colors } = surface(canvas)
+  const { ctx: sheet, resize: resizeSheet } = surface(page)
   let { width, height } = resize()
   let target = first
   /** What's drawn: it follows the target, so a change eases in. */
@@ -136,7 +132,11 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
 
   let horizon = 0
   let scale = 0
-  let ledges: Ledge[] = []
+  /** How far down the page the sheet goes. */
+  let end = 0
+  /** Water on the number, and on the words. */
+  let pools: Pool[] = []
+  let wordPools: Pool[] = []
   /** The tops of the page's letters, in columns COLUMN wide. */
   let letters: number[][] = []
   let quiet: { left: number; right: number; top: number; bottom: number }[] = []
@@ -147,6 +147,7 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
         top: number
         right: number
         bottom: number
+        pools: Pool[]
         tops: (number | undefined)[]
         drips: { x: number; y: number }[]
         inked: (x: number, y: number) => boolean
@@ -162,57 +163,77 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
     horizon = box(parts.horizon).bottom
     // The whole southern sky fits across a desktop, and about half on a phone.
     scale = Math.min(horizon / 2.05, Math.max(width / 3.6, 170))
-    ledges = parts.ledges.map(({ element, edge }, i) => {
-      const { left, right, [edge]: y } = box(element)
-      const size = Math.max(2, Math.round((right - left) / CELL))
-      const before = ledges[i]
-      const kept = before?.rise.length === size
-      return {
-        left,
-        right,
-        y,
-        wet: before?.wet ?? 0,
-        stirred: before?.stirred ?? false,
-        rise: kept ? before.rise : new Float32Array(size),
-        speed: kept ? before.speed : new Float32Array(size),
-      }
-    })
+    end = Math.ceil(horizon + 130)
+    page.style.height = `${end}px`
+    // Not measured, as it can take a moment to get there.
+    resizeSheet(end)
     quiet = parts.text.map(box)
     skyline = parts.number ? trace(parts.number, down) : undefined
+    const before = pools
+    pools = skyline?.pools ?? []
+    keepWater(pools, before)
+    // If it's raining as the page opens, it has been for a while.
+    if (!before.length && supply()) for (let n = 0; n < 900; n++) for (const pool of pools) flow(pool, supply() / 12, 0, () => {})
     rivulets.length = 0
     clearTimeout(reading)
     reading = window.setTimeout(readLetters, 120)
   }
 
   let reading = 0
-  /** Finds the top of every letter on the page. */
+  /** Every letter in an element, and how to draw it where it is on the page. */
+  function* lettersIn(element: Element, pen: OffscreenCanvasRenderingContext2D) {
+    const range = document.createRange()
+    const walk = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+    for (let node = walk.nextNode() as Text | null; node; node = walk.nextNode() as Text | null) {
+      const style = getComputedStyle(node.parentElement as Element)
+      const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+      pen.font = font
+      for (let i = 0; i < node.data.length; i++) {
+        if (!node.data[i].trim()) continue
+        range.setStart(node, i)
+        range.setEnd(node, i + 1)
+        const { left, right, top, height, width } = range.getBoundingClientRect()
+        if (!width) continue
+        const { fontBoundingBoxAscent: up, fontBoundingBoxDescent: under, actualBoundingBoxAscent: ink } = pen.measureText(node.data[i])
+        yield { letter: node.data[i], font, size: Number.parseFloat(style.fontSize), left, right, ink, baseline: top + (height - up - under) / 2 + up + scrollY }
+      }
+    }
+  }
+
+  /** Finds the tops of the letters on the page, and where water can gather on the words. */
   function readLetters() {
     const pen = new OffscreenCanvas(1, 1).getContext('2d')
     if (!pen) return
     const found: number[][] = []
-    const range = document.createRange()
-    const down = scrollY
     for (const element of parts.printed) {
       // A header that's floating over the page isn't where it will be.
       if (element.closest('[data-floating]')) continue
-      const walk = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
-      for (let node = walk.nextNode() as Text | null; node; node = walk.nextNode() as Text | null) {
-        const style = getComputedStyle(node.parentElement as Element)
-        pen.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
-        for (let i = 0; i < node.data.length; i++) {
-          if (!node.data[i].trim()) continue
-          range.setStart(node, i)
-          range.setEnd(node, i + 1)
-          const glyph = range.getBoundingClientRect()
-          if (!glyph.width) continue
-          const { fontBoundingBoxAscent: up, fontBoundingBoxDescent: under, actualBoundingBoxAscent: ink } = pen.measureText(node.data[i])
-          const top = glyph.top + (glyph.height - up - under) / 2 + up - ink + down
-          for (let c = Math.floor(glyph.left / COLUMN); c <= Math.floor((glyph.right - 1) / COLUMN); c++) (found[c] ??= []).push(top)
-        }
-      }
+      for (const { left, right, ink, baseline } of lettersIn(element, pen))
+        for (let c = Math.floor(left / COLUMN); c <= Math.floor((right - 1) / COLUMN); c++) (found[c] ??= []).push(baseline - ink)
     }
     letters = found
+
+    wordPools = parts.words.flatMap((element) => {
+      const all = [...lettersIn(element, pen)]
+      if (!all.length) return []
+      const left = Math.floor(Math.min(...all.map((letter) => letter.left))) - 4
+      const top = Math.floor(Math.min(...all.map(({ baseline, size }) => baseline - size)))
+      const w = Math.ceil(Math.max(...all.map(({ right }) => right))) + 4 - left
+      const h = Math.ceil(Math.max(...all.map(({ baseline, size }) => baseline + size * 0.4))) - top
+      const scratch = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D
+      for (const { letter, font, left: x, baseline } of all) {
+        scratch.font = font
+        scratch.fillText(letter, x - left, baseline - top)
+      }
+      return findPools(scratch.getImageData(0, 0, w, h), left, top)
+    })
+    next()
   }
+
+  /** Water falling on each column of the number, in pixels a second. In mist it's dew. */
+  const supply = () => (strength() ? 0.04 + 0.16 * strength() : now.mist > 0.3 ? 0.03 * now.mist : 0)
+  /** Drizzle is a few strokes; half an inch an hour fills the page. */
+  const strength = () => (now.rain > 0.002 ? clamp(0.16 + Math.sqrt(now.rain / 0.5), 0, 1.25) : 0)
 
   /** Draws the number out of sight and finds the top of its ink. */
   function trace(element: HTMLElement, down: number): typeof skyline {
@@ -236,7 +257,8 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
       const baseline = glyph.top + (glyph.height - up - under) / 2 + up
       pen.fillText(text.data[i], glyph.left - frame.left + pad, baseline - frame.top + pad)
     }
-    const { data } = pen.getImageData(0, 0, w, h)
+    const image = pen.getImageData(0, 0, w, h)
+    const { data } = image
     const inked = (x: number, y: number) => data[(y * w + x) * 4 + 3] > 128
     const tops: (number | undefined)[] = []
     const bottoms: number[] = []
@@ -259,6 +281,7 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
       top: frame.top - pad + down,
       right: frame.right,
       bottom: frame.bottom + down,
+      pools: findPools(image, frame.left - pad, frame.top - pad + down),
       tops,
       drips,
       inked: (x, y) => x >= 0 && y >= 0 && x < w && y < h && inked(x, y),
@@ -280,49 +303,48 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
     return 0.35 + 0.65 * ramp(Math.min(999, ...gaps), r * 0.4, r)
   }
 
-  function sky(seconds: number, down: number) {
+  function sky(seconds: number) {
     const { soft, dark } = colors()
     const sun = sunAt(now.at)
-    ctx.save()
-    ctx.translate(0, -down)
+    sheet.save()
 
     // Dawn and dusk: a warm band along the horizon, and blue above it.
     const dusk = ramp(sun.height, -13, -2) * (1 - ramp(sun.height, 1, 11))
     if (dusk > 0.01) {
-      const wash = ctx.createLinearGradient(0, 0, 0, horizon + 130)
+      const wash = sheet.createLinearGradient(0, 0, 0, horizon + 130)
       const line = horizon / (horizon + 130)
       wash.addColorStop(0, `rgb(74 92 214 / ${0.12 * dusk})`)
       wash.addColorStop(line * 0.62, `rgb(150 110 200 / ${0.085 * dusk})`)
       wash.addColorStop(line, `rgb(240 128 84 / ${0.28 * dusk})`)
       wash.addColorStop(1, 'rgb(240 128 84 / 0)')
-      ctx.fillStyle = wash
-      ctx.fillRect(0, 0, width, horizon + 130)
+      sheet.fillStyle = wash
+      sheet.fillRect(0, 0, width, horizon + 130)
     }
 
-    const ground = ctx.createLinearGradient(0, 0, width, 0)
+    const ground = sheet.createLinearGradient(0, 0, width, 0)
     ground.addColorStop(0, 'transparent')
     ground.addColorStop(0.5, soft)
     ground.addColorStop(1, 'transparent')
-    ctx.globalAlpha = 0.28
-    ctx.fillStyle = ground
-    ctx.fillRect(0, horizon - 1, width, 1)
-    ctx.globalAlpha = 1
+    sheet.globalAlpha = 0.28
+    sheet.fillStyle = ground
+    sheet.fillRect(0, horizon - 1, width, 1)
+    sheet.globalAlpha = 1
 
     // By day, and on paper by night, a little blue overhead. It's gray in the rain.
     const wet = ramp(now.rain, 0, 0.03)
     const tint = [60 + 30 * wet, 104 + 6 * wet, 226 - 90 * wet].map(Math.round).join(' ')
     const overhead = dark ? 0 : 0.05 + 0.05 * ramp(sun.height, 0, 14)
     if (overhead) {
-      const air = ctx.createLinearGradient(0, 0, 0, horizon)
+      const air = sheet.createLinearGradient(0, 0, 0, horizon)
       air.addColorStop(0, `rgb(${tint} / ${overhead * (1 + wet)})`)
       air.addColorStop(1, `rgb(${tint} / 0)`)
-      ctx.fillStyle = air
-      ctx.fillRect(0, 0, width, horizon)
+      sheet.fillStyle = air
+      sheet.fillRect(0, 0, width, horizon)
     }
 
-    ctx.beginPath()
-    ctx.rect(0, 0, width, horizon)
-    ctx.clip()
+    sheet.beginPath()
+    sheet.rect(0, 0, width, horizon)
+    sheet.clip()
 
     // Stars come out as the sun goes, and rain hides them.
     const night = (1 - ramp(sun.height, -13, -5)) * (1 - ramp(now.rain, 0, 0.03))
@@ -331,23 +353,23 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
     // The sun's way across today, and how far along it is.
     const day = ramp(sun.height, -4, 3)
     if (day > 0.01) {
-      ctx.strokeStyle = soft
-      ctx.globalAlpha = 0.55 * day
-      ctx.lineWidth = 1
-      ctx.setLineDash([1, 6])
-      ctx.beginPath()
+      sheet.strokeStyle = soft
+      sheet.globalAlpha = 0.55 * day
+      sheet.lineWidth = 1
+      sheet.setLineDash([1, 6])
+      sheet.beginPath()
       sunTrack(now.at).forEach((place) => {
         const at = spot(place)
-        if (at) ctx.lineTo(at.x, at.y)
+        if (at) sheet.lineTo(at.x, at.y)
       })
-      ctx.stroke()
-      ctx.setLineDash([])
-      ctx.globalAlpha = 1
+      sheet.stroke()
+      sheet.setLineDash([])
+      sheet.globalAlpha = 1
     }
 
     moonlight(sun, day)
     sunlight(sun, seconds)
-    ctx.restore()
+    sheet.restore()
   }
 
   /** Stars as a printed atlas has them: the brighter, the bigger, and the brightest with points. */
@@ -358,15 +380,15 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
     const size = clamp(width / 900, 0.85, 1.1)
 
     // Constellations, in hairlines that stop short of each star and of words.
-    ctx.save()
+    sheet.save()
     const around = new Path2D()
     around.rect(0, 0, width, horizon)
     for (const q of quiet) around.rect(q.left - 8, q.top - 2, q.right - q.left + 16, q.bottom - q.top + 4)
-    ctx.clip(around, 'evenodd')
-    ctx.strokeStyle = soft
-    ctx.globalAlpha = 0.34 * night
-    ctx.lineWidth = 1
-    ctx.beginPath()
+    sheet.clip(around, 'evenodd')
+    sheet.strokeStyle = soft
+    sheet.globalAlpha = 0.34 * night
+    sheet.lineWidth = 1
+    sheet.beginPath()
     for (const line of figures.flatMap(({ lines }) => lines))
       for (let i = 1; i < line.length; i++) {
         const a = spots[line[i - 1]]
@@ -375,15 +397,15 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
         const far = Math.hypot(b.x - a.x, b.y - a.y)
         if (far < 18 || far > scale * 1.2) continue
         const [x, y] = [((b.x - a.x) / far) * 7, ((b.y - a.y) / far) * 7]
-        ctx.moveTo(a.x + x, a.y + y)
-        ctx.lineTo(b.x - x, b.y - y)
+        sheet.moveTo(a.x + x, a.y + y)
+        sheet.lineTo(b.x - x, b.y - y)
       }
-    ctx.stroke()
-    ctx.restore()
+    sheet.stroke()
+    sheet.restore()
 
     const moon = moonAt(now.at)
     const moonSpot = moon.height > -3 ? spot(moon) : undefined
-    ctx.fillStyle = ink
+    sheet.fillStyle = ink
     stars.forEach(({ ra, dec, magnitude }, i) => {
       const at = spots[i]
       if (!at || places[i].height < 1 || at.x < 0 || at.x > width || at.y < 0) return
@@ -391,22 +413,22 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
       if (moonSpot && Math.hypot(at.x - inside(moonSpot.x, moonSize()), at.y - moonSpot.y) < moonSize() + 3) return
       const bright = clamp((4.6 - magnitude) / 5.2)
       const twinkle = parts.still ? 1 : 1 - 0.35 * (0.5 + 0.5 * Math.sin(seconds * (1.1 + (ra % 7) * 0.22) + dec))
-      ctx.globalAlpha = night * twinkle * ramp(places[i].height, 0, 12) * (0.34 + 0.66 * bright ** 0.7)
-      ctx.beginPath()
+      sheet.globalAlpha = night * twinkle * ramp(places[i].height, 0, 12) * (0.34 + 0.66 * bright ** 0.7)
+      sheet.beginPath()
       if (magnitude < 2.7) {
         const r = (3.4 + 7.5 * bright ** 1.5) * size * (0.88 + 0.12 * twinkle)
         const waist = r * 0.13
-        ctx.moveTo(at.x, at.y - r)
+        sheet.moveTo(at.x, at.y - r)
         for (let n = 1; n <= 8; n++) {
           const turn = (n * Math.PI) / 4
           const reach = n % 2 ? waist * 1.414 : r
-          ctx.lineTo(at.x + Math.sin(turn) * reach, at.y - Math.cos(turn) * reach)
+          sheet.lineTo(at.x + Math.sin(turn) * reach, at.y - Math.cos(turn) * reach)
         }
       }
-      ctx.arc(at.x, at.y, (0.8 + bright * 1.6) * size, 0, 7)
-      ctx.fill()
+      sheet.arc(at.x, at.y, (0.8 + bright * 1.6) * size, 0, 7)
+      sheet.fill()
     })
-    ctx.globalAlpha = 1
+    sheet.globalAlpha = 1
   }
 
   const moonSize = () => clamp(width * 0.028, 20, 27)
@@ -445,28 +467,28 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
 
     if (dark) {
       const reach = r * 3.6
-      const halo = ctx.createRadialGradient(x, y, r * 0.8, x, y, reach)
+      const halo = sheet.createRadialGradient(x, y, r * 0.8, x, y, reach)
       halo.addColorStop(0, 'rgb(236 232 220 / 0.2)')
       halo.addColorStop(0.4, 'rgb(236 232 220 / 0.05)')
       halo.addColorStop(1, 'rgb(236 232 220 / 0)')
-      ctx.globalAlpha = shown * (1 - day)
-      ctx.fillStyle = halo
-      ctx.fillRect(x - reach, y - reach, reach * 2, reach * 2)
+      sheet.globalAlpha = shown * (1 - day)
+      sheet.fillStyle = halo
+      sheet.fillRect(x - reach, y - reach, reach * 2, reach * 2)
     }
-    ctx.globalAlpha = shown
-    ctx.fillStyle = paper
-    ctx.beginPath()
-    ctx.arc(x, y, r, 0, 7)
-    ctx.fill()
-    ctx.drawImage(moonCanvas, x - r, y - r, r * 2, r * 2)
+    sheet.globalAlpha = shown
+    sheet.fillStyle = paper
+    sheet.beginPath()
+    sheet.arc(x, y, r, 0, 7)
+    sheet.fill()
+    sheet.drawImage(moonCanvas, x - r, y - r, r * 2, r * 2)
     // The whole of it, in outline, as an almanac prints it.
-    ctx.globalAlpha = shown * 0.6
-    ctx.strokeStyle = soft
-    ctx.lineWidth = 1
-    ctx.beginPath()
-    ctx.arc(x, y, r, 0, 7)
-    ctx.stroke()
-    ctx.globalAlpha = 1
+    sheet.globalAlpha = shown * 0.6
+    sheet.strokeStyle = soft
+    sheet.lineWidth = 1
+    sheet.beginPath()
+    sheet.arc(x, y, r, 0, 7)
+    sheet.stroke()
+    sheet.globalAlpha = 1
   }
 
   function sunlight(sun: Place, seconds: number) {
@@ -480,32 +502,32 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
     const shine = now.sun === null ? 0.7 : clamp(now.sun / clear, 0.12, 1)
     const shown = behindWords(x, y, r * 1.9)
     const reach = 130 + 210 * shine
-    const glow = ctx.createRadialGradient(x, y, 0, x, y, reach)
+    const glow = sheet.createRadialGradient(x, y, 0, x, y, reach)
     glow.addColorStop(0, `rgb(255 168 92 / ${0.46 * shine})`)
     glow.addColorStop(0.35, `rgb(255 168 92 / ${0.15 * shine})`)
     glow.addColorStop(1, 'rgb(255 168 92 / 0)')
-    ctx.fillStyle = glow
-    ctx.fillRect(x - reach, y - reach, reach * 2, reach * 2)
+    sheet.fillStyle = glow
+    sheet.fillRect(x - reach, y - reach, reach * 2, reach * 2)
 
     // Rays in fine lines, long and short by turns, longer in stronger light.
-    ctx.strokeStyle = 'rgb(240 138 62)'
-    ctx.globalAlpha = (0.15 + 0.7 * shine) * shown
-    ctx.lineWidth = 1.2
-    ctx.lineCap = 'round'
-    ctx.beginPath()
+    sheet.strokeStyle = 'rgb(240 138 62)'
+    sheet.globalAlpha = (0.15 + 0.7 * shine) * shown
+    sheet.lineWidth = 1.2
+    sheet.lineCap = 'round'
+    sheet.beginPath()
     for (let i = 0; i < 24; i++) {
       const turn = (i / 24) * Math.PI * 2 + (parts.still ? 0 : seconds * 0.02)
       const long = 1.5 + (i % 2 ? 0.16 : 0.5) * shine
-      ctx.moveTo(x + Math.cos(turn) * r * 1.34, y + Math.sin(turn) * r * 1.34)
-      ctx.lineTo(x + Math.cos(turn) * r * long, y + Math.sin(turn) * r * long)
+      sheet.moveTo(x + Math.cos(turn) * r * 1.34, y + Math.sin(turn) * r * 1.34)
+      sheet.lineTo(x + Math.cos(turn) * r * long, y + Math.sin(turn) * r * long)
     }
-    ctx.stroke()
-    ctx.fillStyle = 'rgb(247 156 82)'
-    ctx.globalAlpha = (0.25 + 0.75 * shine) * shown
-    ctx.beginPath()
-    ctx.arc(x, y, r, 0, 7)
-    ctx.fill()
-    ctx.globalAlpha = 1
+    sheet.stroke()
+    sheet.fillStyle = 'rgb(247 156 82)'
+    sheet.globalAlpha = (0.25 + 0.75 * shine) * shown
+    sheet.beginPath()
+    sheet.arc(x, y, r, 0, 7)
+    sheet.fill()
+    sheet.globalAlpha = 1
   }
 
   // The stars move a quarter of a degree a minute, so their places keep.
@@ -538,18 +560,17 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
     near: Math.random(),
   })
 
-  /**
-   * What something falling crosses between two heights, if anything: the
-   * number and the rules, and with `all`, the page's letters too.
-   */
-  function landing(x: number, from: number, to: number, down: number, all = true): Landing | undefined {
-    const top = skyline?.tops[Math.round(x - skyline.left)]
-    if (top !== undefined && from <= top - down && to > top - down) return { y: top - down, number: true }
-    const letter = !all ? undefined : letters[Math.floor(x / COLUMN)]?.find((y) => from <= y - down && to > y - down)
-    if (letter !== undefined) return { y: letter - down }
-    const ledge = ledges.find((l) => x > l.left && x < l.right && from <= l.y - l.wet - down && to > l.y - l.wet - down)
-    return ledge && { y: ledge.y - ledge.wet - down, ledge }
+  /** What something falling crosses between two heights on the page, if anything. */
+  function landing(x: number, from: number, to: number): Landing | undefined {
+    for (const pool of [...pools, ...wordPools]) {
+      const y = meets(pool, x, from, to)
+      if (y !== undefined) return { y, pool }
+    }
+    const y = letters[Math.floor(x / COLUMN)]?.find((top) => from <= top && to > top)
+    return y === undefined ? undefined : { y }
   }
+  /** What to draw with at a height on the page, and how far up to move it: on the sheet as far as that goes. */
+  const at = (y: number, down: number) => (y < end - 20 ? ([sheet, 0] as const) : ([ctx, down] as const))
 
   /** The mouse keeps the rain off what's under it. */
   let shelter: { x: number; y: number } | undefined
@@ -558,9 +579,9 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
     document.documentElement.addEventListener('pointerleave', () => (shelter = undefined))
   }
   const COVER = 30
-  const sheltered = (x: number, from: number, to: number) => {
+  const sheltered = (x: number, from: number, to: number, down: number) => {
     if (!shelter || Math.abs(x - shelter.x) >= COVER) return undefined
-    const y = shelter.y - Math.sqrt(COVER ** 2 - (x - shelter.x) ** 2)
+    const y = shelter.y + down - Math.sqrt(COVER ** 2 - (x - shelter.x) ** 2)
     return from <= y && to > y ? ({ y } as Landing) : undefined
   }
 
@@ -579,60 +600,25 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
       })
     }
   }
-  /** Something lands on the water on a rule. */
-  function stir(ledge: Ledge, x: number, force: number) {
-    const i = clamp(Math.round((x - ledge.left) / CELL), 1, ledge.rise.length - 2)
-    // Pushed down in the middle and up around it, so it sends out a ring and
-    // adds no water of its own.
-    for (let n = -3; n <= 3; n++) if (i + n > 0 && i + n < ledge.rise.length) ledge.speed[i + n] += (Math.abs(n) < 2 ? -1.2 : 0.9) * (0.5 + force)
-    ledge.stirred = true
-  }
-
   let owed = 0
-  /** Rules hold a film of water, with ripples where drops land. It spills off their ends. */
-  function water(dt: number, strength: number, down: number) {
-    // The waves move in steps of a sixtieth of a second, however often the screen draws.
+  /** Water runs along the tops of the letters, gathers, and spills. */
+  function water(dt: number) {
+    // It moves in steps of a sixtieth of a second, however often the screen draws.
     owed = Math.min(owed + dt * 60, 3)
-    const waves = Math.floor(owed)
-    owed -= waves
-    const { blue } = colors()
-    ctx.strokeStyle = ctx.fillStyle = blue
-    for (const ledge of ledges) {
-      ledge.wet += (Math.min(1, strength) * 3.6 - ledge.wet) * (1 - Math.exp(-dt * (strength ? 0.5 : 0.25)))
-      if (ledge.wet < 0.04 && !ledge.stirred) continue
-      const { rise, speed } = ledge
-      let energy = 0
-      for (let n = 0; n < waves; n++) {
-        for (let i = 0; i < rise.length; i++) {
-          const before = rise[i - 1] ?? rise[i]
-          const after = rise[i + 1] ?? rise[i]
-          speed[i] = (speed[i] + (before + after - 2 * rise[i]) * 0.2) * 0.965
-        }
-        for (let i = 0; i < rise.length; i++) rise[i] = clamp((rise[i] + speed[i]) * 0.995, -3, 6)
-      }
-      for (let i = 0; i < rise.length; i++) energy = Math.max(energy, Math.abs(rise[i]), Math.abs(speed[i]))
-      ledge.stirred = energy > 0.03
-      const y = ledge.y - down
-      if (y < -10 || y > height + 10) continue
-      ctx.beginPath()
-      for (let i = 0; i < rise.length; i++) {
-        // Water clings in a curve at each end.
-        const end = Math.min(1, Math.min(i, rise.length - 1 - i) / 3)
-        ctx.lineTo(ledge.left + (i / (rise.length - 1)) * (ledge.right - ledge.left), y - Math.max(0, ledge.wet + rise[i] * Math.min(1, 0.3 + ledge.wet)) * Math.sqrt(end))
-      }
-      ctx.globalAlpha = 0.55 * Math.min(1, ledge.wet + energy * 0.3)
-      ctx.lineWidth = 1
-      ctx.stroke()
-      ctx.lineTo(ledge.right, y)
-      ctx.lineTo(ledge.left, y)
-      ctx.globalAlpha *= 0.35
-      ctx.fill()
-      if (ledge.wet > 0.5 && ledge.right - ledge.left < width - 30 && Math.random() < dt * 0.35 * strength) {
-        const x = Math.random() < 0.5 ? ledge.left - 1 : ledge.right + 1
-        beads.push({ x, y: ledge.y, age: 0.5, speed: 0 })
-      }
+    const steps = Math.floor(owed)
+    owed -= steps
+    const more = supply() / 60
+    const words = wordPools.filter(isWet)
+    for (let n = 0; n < steps; n++) {
+      for (const pool of pools)
+        flow(pool, more, more ? 0.0002 : 0.004, (x, y) => {
+          if (skyline && rivulets.length < 14) startRivulet(Math.round(x - skyline.left), Math.round(y - skyline.top), between(55, 150))
+        })
+      // Words only have what lands on them, and soon dry, so they stay easy to read.
+      for (const pool of words) flow(pool, 0, 0.005, () => {})
     }
-    ctx.globalAlpha = 1
+    sheet.strokeStyle = sheet.fillStyle = colors().blue
+    for (const pool of [...pools, ...words]) drawPool(sheet, pool)
   }
 
   // Water running down the outside of the number, in the traced picture's pixels.
@@ -644,7 +630,7 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
   }
   const rivulets: { x: number; y: number; way: number; turns: number; pace: number; left: number; trail: { x: number; y: number }[] }[] = []
 
-  function run(dt: number, down: number, seconds: number) {
+  function run(dt: number, seconds: number) {
     if (!skyline) return
     const { inked, left, top, tops } = skyline
     // Fog beads on the number and trickles down it, slowly.
@@ -676,7 +662,12 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
           r.x += r.way
           r.y--
         } else if (r.turns++ < 2) r.way *= -1
-        else gone = true
+        else {
+          // Nowhere lower to go, so it joins the water here.
+          const pool = pools.find((p) => Math.abs(p.tops[Math.floor(r.x + left - p.left)] - r.y - top) < 8)
+          if (pool) soak(pool, r.x + left, 0.5, 2)
+          gone = true
+        }
         r.trail.push({ x: r.x, y: r.y })
       }
       if (r.trail.length > 30) r.trail.splice(0, r.trail.length - 30)
@@ -684,34 +675,32 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
         rivulets.splice(i, 1)
         continue
       }
-      ctx.strokeStyle = ctx.fillStyle = blue
-      ctx.lineCap = ctx.lineJoin = 'round'
+      sheet.strokeStyle = sheet.fillStyle = blue
+      sheet.lineCap = sheet.lineJoin = 'round'
       // A tail that thins out behind the drop.
       for (const [from, wide, alpha] of [[0, 0.9, 0.3], [0.5, 1.7, 0.5]]) {
-        ctx.beginPath()
-        for (const at of r.trail.slice(Math.floor(r.trail.length * from))) ctx.lineTo(at.x + left + 0.5, at.y + top - down + 0.5)
-        ctx.lineWidth = wide
-        ctx.globalAlpha = alpha
-        ctx.stroke()
+        sheet.beginPath()
+        for (const at of r.trail.slice(Math.floor(r.trail.length * from))) sheet.lineTo(at.x + left + 0.5, at.y + top + 0.5)
+        sheet.lineWidth = wide
+        sheet.globalAlpha = alpha
+        sheet.stroke()
       }
-      ctx.globalAlpha = 0.95
-      ctx.beginPath()
-      ctx.ellipse(r.x + left + 0.5, r.y + top - down + 0.5, 1.9, 2.5, 0, 0, 7)
-      ctx.fill()
+      sheet.globalAlpha = 0.95
+      sheet.beginPath()
+      sheet.ellipse(r.x + left + 0.5, r.y + top + 0.5, 1.9, 2.5, 0, 0, 7)
+      sheet.fill()
     }
-    ctx.globalAlpha = 1
+    sheet.globalAlpha = 1
   }
 
   function rain(dt: number, slant: number, down: number) {
     const { ink, blue, dark } = colors()
-    // Drizzle is a few strokes; half an inch an hour fills the page.
-    const strength = now.rain > 0.002 ? clamp(0.16 + Math.sqrt(now.rain / 0.5), 0, 1.25) : 0
-    const count = Math.round(strength * 400 * clamp((width * height) / 900_000, 0.35, 1.7))
+    const count = Math.round(strength() * 400 * clamp((width * height) / 900_000, 0.35, 1.7))
     while (drops.length < count) drops.push(newDrop(true))
     if (drops.length > count) drops.length = count
 
-    water(dt, strength, down)
-    run(dt, down, last / 1000)
+    water(dt)
+    run(dt, last / 1000)
 
     ctx.lineCap = 'round'
     for (const near of [false, true]) {
@@ -724,14 +713,11 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
         drop.x += speed * slant * dt
         const length = 9 + 15 * drop.near
         if (near) {
-          const hit = sheltered(drop.x, from, drop.y) ?? landing(drop.x, from, drop.y, down, drop.near > 0.78)
+          const hit = sheltered(drop.x, from + down, drop.y + down, down) ?? landing(drop.x, from + down, drop.y + down)
           if (hit) {
             const force = (drop.near - 0.5) * 2
             splash(drop.x, hit.y, force, slant)
-            if (hit.ledge) stir(hit.ledge, drop.x, force)
-            if (hit.number && skyline && rivulets.length < 16 && Math.random() < 0.3) {
-              startRivulet(Math.round(drop.x - skyline.left), Math.round(hit.y + down - skyline.top) - 1, between(55, 150))
-            }
+            if (hit.pool) soak(hit.pool, drop.x, force, wordPools.includes(hit.pool) ? 0.7 : 0.25)
             Object.assign(drop, newDrop(false))
             continue
           }
@@ -746,7 +732,7 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
       ctx.stroke()
     }
 
-    ctx.fillStyle = blue
+    ctx.fillStyle = sheet.fillStyle = blue
     for (let i = splashes.length - 1; i >= 0; i--) {
       const s = splashes[i]
       s.age += dt
@@ -757,15 +743,16 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
         splashes.splice(i, 1)
         continue
       }
-      ctx.globalAlpha = 0.8 * (1 - s.age / 0.42)
-      ctx.beginPath()
-      ctx.arc(s.x, s.y, 1.25 - s.age * 1.3, 0, 7)
-      ctx.fill()
+      const [pen, up] = at(s.y, down)
+      pen.globalAlpha = 0.8 * (1 - s.age / 0.42)
+      pen.beginPath()
+      pen.arc(s.x, s.y - up, 1.25 - s.age * 1.3, 0, 7)
+      pen.fill()
     }
 
     // Water gathers under the number, swells and lets go.
     // In fog it's dew, and slower.
-    const damp = Math.max(strength * 1.4, now.mist * 0.5)
+    const damp = Math.max(strength() * 1.4, now.mist * 0.5)
     if (damp > 0.05 && skyline?.drips.length && beads.length < 9 && Math.random() < dt * damp) {
       const { x, y } = skyline.drips[Math.floor(Math.random() * skyline.drips.length)]
       beads.push({ x, y, age: 0, speed: 0 })
@@ -775,23 +762,24 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
       bead.age += dt
       if (bead.age > 1.3) {
         bead.speed += 900 * dt
-        const from = bead.y - down
+        const from = bead.y
         bead.y += bead.speed * dt
-        const hit = bead.speed > 60 ? landing(bead.x, from, bead.y - down, down) : undefined
+        const hit = bead.speed > 60 ? landing(bead.x, from, bead.y) : undefined
         if (hit || bead.y - down > height) {
           if (hit) splash(bead.x, hit.y, 1.1)
-          if (hit?.ledge) stir(hit.ledge, bead.x, 1.5)
+          if (hit?.pool) soak(hit.pool, bead.x, 1.5, 0.9)
           beads.splice(i, 1)
           continue
         }
       }
       const size = 2.1 * ramp(bead.age, 0, 1.2)
-      ctx.globalAlpha = 0.75
-      ctx.beginPath()
-      ctx.ellipse(bead.x, bead.y - down + size, size * 0.85, size * (1 + bead.speed / 900), 0, 0, 7)
-      ctx.fill()
+      const [pen, up] = at(bead.y, down)
+      pen.globalAlpha = 0.75
+      pen.beginPath()
+      pen.ellipse(bead.x, bead.y - up + size, size * 0.85, size * (1 + bead.speed / 900), 0, 0, 7)
+      pen.fill()
     }
-    ctx.globalAlpha = 1
+    ctx.globalAlpha = sheet.globalAlpha = 1
   }
 
   // Wind -------------------------------------------------------------------
@@ -890,7 +878,7 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
     dark: Math.random() < 0.6,
   })
 
-  /** Leaves on the wind. They catch on letters and rules in a lull, and the next gust takes them. */
+  /** Leaves on the wind. They catch on letters in a lull, and the next gust takes them. */
   function leaves(dt: number, blowing: number, way: number, down: number, seconds: number) {
     const count = Math.round(ramp(now.wind, 3, 17) * 26 * clamp(width / 1100, 0.45, 1.3) * (1 - 0.6 * ramp(now.rain, 0, 0.2)))
     if (flying.length < count && Math.random() < dt * 6) flying.push(newLeaf(way, down))
@@ -909,11 +897,10 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
         leaf.turn += leaf.spin * dt * (0.5 + blowing / 14)
         leaf.roll += dt * (1.5 + blowing / 6)
         leaf.free -= dt
-        const hit = leaf.free < 0 && leaf.vy > 0 ? landing(leaf.x, y - 1, y + leaf.vy * dt + 1, down) : undefined
+        const hit = leaf.free < 0 && leaf.vy > 0 ? landing(leaf.x, leaf.y - 1, leaf.y + leaf.vy * dt + 1) : undefined
         if (hit) {
           leaf.caught = 0
-          leaf.y = hit.y + down
-          if (hit.ledge) stir(hit.ledge, leaf.x, 0.4)
+          leaf.y = hit.y
         }
       } else {
         leaf.caught += dt
@@ -935,26 +922,27 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
       const shiver = leaf.caught === undefined ? 0 : Math.sin(seconds * 13 + leaf.size * 7) * 0.012 * blowing
       const l = leaf.size
       const wide = l * 0.5 * (0.2 + 0.8 * Math.abs(Math.cos(leaf.roll)))
-      ctx.save()
-      ctx.translate(leaf.x, leaf.y - down - (leaf.caught === undefined ? 0 : wide * 0.55))
-      ctx.rotate(leaf.turn + shiver)
-      ctx.fillStyle = ctx.strokeStyle = leaf.dark ? ink : soft
-      ctx.globalAlpha = 0.78
+      // One that's caught stays with the page.
+      const [pen, up] = leaf.caught === undefined ? ([ctx, down] as const) : at(leaf.y, down)
+      pen.save()
+      pen.translate(leaf.x, leaf.y - up - (leaf.caught === undefined ? 0 : wide * 0.55))
+      pen.rotate(leaf.turn + shiver)
+      pen.fillStyle = pen.strokeStyle = leaf.dark ? ink : soft
+      pen.globalAlpha = 0.78
       // Slender and a little curved, like a bay laurel's, with a stalk.
       const bow = l * 0.16
-      ctx.beginPath()
-      ctx.moveTo(-l, 0)
-      ctx.bezierCurveTo(-l * 0.5, -wide - bow, l * 0.35, -wide * 0.9 - bow, l * 1.1, bow * 0.6)
-      ctx.bezierCurveTo(l * 0.35, wide * 0.8 - bow, -l * 0.5, wide * 0.9 - bow, -l, 0)
-      ctx.fill()
-      ctx.lineWidth = 0.9
-      ctx.beginPath()
-      ctx.moveTo(-l * 1.6, bow * 1.6)
-      ctx.quadraticCurveTo(-l * 1.3, bow * 0.3, -l, 0)
-      ctx.stroke()
-      ctx.restore()
+      pen.beginPath()
+      pen.moveTo(-l, 0)
+      pen.bezierCurveTo(-l * 0.5, -wide - bow, l * 0.35, -wide * 0.9 - bow, l * 1.1, bow * 0.6)
+      pen.bezierCurveTo(l * 0.35, wide * 0.8 - bow, -l * 0.5, wide * 0.9 - bow, -l, 0)
+      pen.fill()
+      pen.lineWidth = 0.9
+      pen.beginPath()
+      pen.moveTo(-l * 1.6, bow * 1.6)
+      pen.quadraticCurveTo(-l * 1.3, bow * 0.3, -l, 0)
+      pen.stroke()
+      pen.restore()
     }
-    ctx.globalAlpha = 1
   }
 
   // Drawing ----------------------------------------------------------------
@@ -977,7 +965,8 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
     const blowing = breeze(now, seconds)
     const way = heading(now.dir)
     ctx.clearRect(0, 0, width, height)
-    if (down < horizon + 130) sky(seconds, down)
+    sheet.clearRect(0, 0, width, end)
+    if (down < end) sky(seconds)
     if (parts.still) {
       // One frame of rain, hung in the air.
       if (now.rain > 0.002) rain(0, (way * blowing) / 55, down)
@@ -987,7 +976,7 @@ export function createScene(canvas: HTMLCanvasElement, parts: SceneParts, first:
     leaves(dt, blowing, way, down, seconds)
     rain(dt, (way * blowing) / 55, down)
 
-    const busy = settling || drops.length || splashes.length || beads.length || gusts.length || flying.length || rivulets.length || ledges.some((l) => l.wet > 0.04 || l.stirred) || now.wind > 3
+    const busy = settling || drops.length || splashes.length || beads.length || gusts.length || flying.length || rivulets.length || pools.some(isWet) || wordPools.some(isWet) || now.wind > 3
     if (busy) next()
     // Otherwise only the stars and the sun's rays stir, so there's no hurry.
     else if (down < horizon) timer = window.setTimeout(next, 60)

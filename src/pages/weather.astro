@@ -212,7 +212,7 @@ for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(
     points: (number | null)[]
   }
   const newest = steps.length - 1
-  const switcher = find<HTMLElement>('[data-units]')
+  const switcher = find<HTMLElement>('.units')
   let units = (page?.dataset.units ?? 'f') as Units
 
   /** A step of the day, or a point between two, as the sky draws it. Nothing but the sky when the station is offline. */

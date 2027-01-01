@@ -23,6 +23,7 @@ yarn-error.log*
 .pnpm-debug.log*
 
 # local env files
+.dev.vars*
 .env*.local
 
 # cloudflare

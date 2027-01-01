@@ -65,6 +65,7 @@ export const GET: APIRoute = async () => {
         `- ${link('Photography', md('/photography'))}: wildlife, landscape and astrophotography, with camera settings and where each was taken`,
         `- ${link('Photography map', md('/photography/map'))}: every place the photos were taken, with their photos`,
         `- ${link('Photo licensing', md(license.page))}: the photos are ${license.name}, free to share with credit for non-commercial use; how to credit them, and how to license one commercially`,
+        `- ${link('Weather', md('/weather'))}: live readings from Colin's weather station in the Bay Area`,
         `- ${link('RSS feed', abs('/feed.xml'))}: new posts`,
       ].join('\n'),
     ].join('\n\n'),

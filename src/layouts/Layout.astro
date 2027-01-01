@@ -15,6 +15,8 @@ interface Props {
   imageWidth?: number
   imageHeight?: number
   imageAlt?: string
+  /** A video to share in place of the image, 1200×630. */
+  video?: string | null
   type?: 'website' | 'article'
   publishedDate?: string
   modifiedDate?: string
@@ -32,6 +34,7 @@ const {
   imageWidth,
   imageHeight,
   imageAlt,
+  video,
   type = 'website',
   publishedDate,
   modifiedDate,
@@ -59,9 +62,10 @@ const knownDims = imagePath.startsWith('/og/')
 const ogImageWidth = imageWidth ?? knownDims?.width
 const ogImageHeight = imageHeight ?? knownDims?.height
 const shareAlt = imageAlt || pageTitle
-// Only the home page carries the share video (scripts/generate-og-video.mjs),
-// which iMessage plays in place of the still.
-const videoUrl = path === '/' ? new URL('/video/home.mp4', Astro.site).href : undefined
+// Share videos, which iMessage plays in place of the still: the home page's
+// (scripts/generate-og-video.mjs), and the weather's (src/lib/card.ts).
+const videoPath = path === '/' ? '/video/home.mp4' : video
+const videoUrl = videoPath && new URL(videoPath, Astro.site).href
 
 const graph = schema.length ? JSON.stringify({ '@context': 'https://schema.org', '@graph': schema }) : undefined
 ---

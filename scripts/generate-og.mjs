@@ -10,6 +10,7 @@ import sharp from 'sharp'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { cardType } from './card-type.mjs'
 import { siteSlug } from '../src/lib/slug.js'
 
 const API_BASE = 'https://public.api.paragraph.com/api/v1'
@@ -307,6 +308,14 @@ async function main() {
         meta: 'colin@armstr.ng',
       }),
     },
+    {
+      slug: 'weather',
+      markup: pageMarkup(face, {
+        title: 'Weather',
+        subtitle: 'From a small station at my place in the Bay Area.',
+        meta: 'armstr.ng/weather',
+      }),
+    },
     ...posts.map((post) => ({
       slug: post.slug,
       markup: pageMarkup(face, {
@@ -322,6 +331,10 @@ async function main() {
     writeFileSync(join(OUT_DIR, `${slug}.jpg`), await render(markup))
     console.log(`  ${slug}.jpg`)
   }
+
+  // While the station reports, the weather page's card is drawn live from this
+  // lettering (src/pages/og/weather.png.ts); weather.jpg is for when it doesn't.
+  writeFileSync(join(OUT_DIR, 'weather-type.bin'), await cardType())
 
   console.log(`Generated ${pages.length} OG images`)
 }

@@ -1,37 +1,81 @@
 ---
-// The bottom of every page: who and where on the left, the ways to follow
-// along on the right.
+// The bottom of every page: who, and how to write, on the left; the weather at
+// Colin's place on the right, while his station is reporting; and the ways to
+// follow along underneath.
 import { person, socials } from '@/data/profile'
+import { pagePath } from '@/lib/path'
 
 const shown = socials.filter((s) => s.listed !== false)
+// The weather page has all of it already.
+const weather = pagePath(Astro.url) !== '/weather'
 ---
 
 <footer class="foot" id="site-footer">
   <div class="container inner">
     <div class="about">
       <a class="brand" href="/">armstr<span>.ng</span></a>
-      <p class="made">
-        <a class="link mail" href={`mailto:${person.email}`}>{person.email}</a>
-        <span class="social">
-          {
-            shown.map((s) => (
-              <a href={s.href} rel="me noopener" aria-label={`Colin on ${s.name}`} title={s.name}>
-                <svg viewBox={s.viewBox ?? '0 0 24 24'} aria-hidden="true">
-                  <path d={s.icon} />
-                </svg>
-              </a>
-            ))
-          }
-        </span>
-      </p>
+      <a class="link mail" href={`mailto:${person.email}`}>{person.email}</a>
     </div>
 
-    <p class="follow">
-      <button type="button" class="plain" data-subscribe>Subscribe</button>
-      <a class="plain" href="/feed.xml" data-astro-prefetch="false">RSS</a>
-    </p>
+    {
+      weather && (
+        <a class="weather" href="/weather" data-weather hidden>
+          <svg width="200" height="34" viewBox="-68 0 200 34" aria-hidden="true" />
+          <span />
+        </a>
+      )
+    }
+
+    <div class="base">
+      <p class="set">
+        {
+          shown.map((s) => (
+            <a href={s.href} rel="me noopener" aria-label={`Colin on ${s.name}`}>
+              {s.name}
+            </a>
+          ))
+        }
+      </p>
+      <p class="set">
+        <button type="button" data-subscribe>Subscribe</button>
+        <a href="/feed.xml" data-astro-prefetch="false">RSS</a>
+      </p>
+    </div>
   </div>
 </footer>
+
+<script>
+  import { DRAWINGS, type FooterScene } from '@/lib/footer-weather'
+  import { chosenUnits, degrees, type Units } from '@/lib/units'
+
+  // The latest reading from Colin's station, with a small drawing of the
+  // weather. It's fetched as the footer comes near, and shown only if the
+  // station is reporting.
+  const weather = document.querySelector<HTMLElement>('[data-weather]')
+  const footer = document.getElementById('site-footer')
+  if (weather && footer) {
+    const show = async () => {
+      const res = await fetch('/api/weather')
+      const now = res.ok ? ((await res.json()) as { temp: number; units: Units; word: string; scene: FooterScene } | null) : null
+      if (!now) return
+      const drawing = weather.querySelector('svg')
+      if (drawing) drawing.innerHTML = DRAWINGS[now.scene]
+      const words = weather.querySelector('span')
+      if (words) words.textContent = `${degrees(now.temp, chosenUnits(document.cookie) ?? now.units)} ${now.word} in the Bay Area`
+      weather.hidden = false
+    }
+    const near = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        near.disconnect()
+        // No answer is the same as no station.
+        show().catch(() => {})
+      },
+      { rootMargin: '600px' },
+    )
+    near.observe(footer)
+  }
+</script>
 
 <style>
   .foot {
@@ -41,22 +85,23 @@ const shown = socials.filter((s) => s.listed !== false)
   }
 
   .inner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 16px 32px;
-    padding-block: 22px 26px;
-    font-size: 15.5px;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: end;
+    gap: 28px 24px;
+    padding-block: 32px 22px;
+    color: var(--ink-2);
+    font-size: 16px;
   }
 
   .about {
     display: grid;
+    justify-items: start;
     gap: 4px;
   }
 
   .brand {
-    justify-self: start;
+    color: var(--ink);
     font-size: 17px;
     font-weight: 500;
     letter-spacing: -0.01em;
@@ -67,63 +112,264 @@ const shown = socials.filter((s) => s.listed !== false)
     font-weight: 400;
   }
 
-  .made {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 12px;
-  }
-
   .mail {
-    color: var(--ink-2);
+    font-size: 15.5px;
   }
 
-  .mail:hover {
-    color: var(--ink);
-  }
-
-  .social {
-    display: inline-flex;
-    align-items: center;
+  .weather {
+    display: grid;
+    justify-items: end;
     gap: 2px;
   }
 
-  .social a {
-    display: inline-grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-    color: var(--ink-2);
+  .weather[hidden] {
+    display: none;
   }
 
-  .social a:hover {
-    background: color-mix(in srgb, var(--ink) 6%, transparent);
-    color: var(--ink);
+  .weather svg {
+    display: block;
+    overflow: visible;
   }
 
-  .social svg {
-    width: 14px;
-    height: 14px;
-    fill: currentColor;
+  /* The drawings are src/lib/footer-weather.ts. */
+  .weather svg {
+    fill: none;
+    stroke: var(--ink-3);
+    stroke-width: 1.1;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
-  .follow {
+  .weather :global(.blue) {
+    stroke: var(--blue);
+  }
+
+  .weather :global(.splash) {
+    opacity: 0;
+    transform: translateY(43px);
+  }
+
+  .weather :global(:is(.glint, .speck, .leaf)) {
+    fill: var(--ink-3);
+    stroke: none;
+  }
+
+  .weather :global(.glint:nth-child(4)) {
+    fill: var(--blue);
+  }
+
+  .weather :global(.leaf) {
+    stroke: var(--ink-3);
+    transform: translate(76px, 24px) rotate(-20deg);
+  }
+
+  .weather :global(.disc) {
+    fill: var(--sun);
+    stroke: none;
+  }
+
+  .weather :global(.rays) {
+    stroke: var(--sun);
+  }
+
+  .weather :global(.far) {
+    opacity: 0.55;
+  }
+
+  .weather {
+    --sun: rgb(240 146 72);
+  }
+
+  /* Still, for anyone who'd rather, each drop hangs at its own height. */
+  .weather :global(.fall) {
+    transform: translateY(calc(8px + var(--wait) * 26px));
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .weather :global(.fall) {
+      animation: fall calc(var(--pace) * 1s) linear calc(var(--wait) * -1.4s) infinite;
+    }
+
+    .weather :global(.splash) {
+      animation: splash calc(var(--pace) * 1s) linear calc(var(--wait) * -1.4s) infinite;
+    }
+
+    .weather :global(.gust) {
+      stroke-dasharray: 0.62 1;
+      animation: gust 3.4s linear calc(var(--i) * -1.15s) infinite;
+    }
+
+    .weather :global(.leaf) {
+      animation: leaf 6.8s linear infinite;
+    }
+
+    .weather :global(.rays) {
+      animation: turn 48s linear infinite;
+    }
+
+    .weather :global(.drift path) {
+      animation: drift 9s ease-in-out infinite alternate;
+    }
+
+    .weather :global(.far path) {
+      animation: drift-far 13s ease-in-out infinite alternate;
+    }
+
+    .weather :global(.glint) {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: glint 3.2s ease-in-out calc(var(--i) * -1.37s) infinite alternate;
+    }
+
+    .weather :global(.bank) {
+      animation: bank 8s ease-in-out calc(var(--i) * -3.1s) infinite alternate;
+    }
+  }
+
+  @keyframes fall {
+    0% {
+      opacity: 0;
+      transform: translateY(0);
+    }
+
+    20% {
+      opacity: 1;
+    }
+
+    78% {
+      opacity: 1;
+      transform: translateY(43px);
+    }
+
+    79%,
+    100% {
+      opacity: 0;
+      transform: translateY(43px);
+    }
+  }
+
+  /* As its drop lands on the words. */
+  @keyframes splash {
+    0%,
+    77% {
+      opacity: 0;
+      transform: translateY(43px) scale(0.5);
+    }
+
+    80% {
+      opacity: 1;
+    }
+
+    100% {
+      opacity: 0;
+      transform: translateY(42px) scale(1.25);
+    }
+  }
+
+  @keyframes gust {
+    from {
+      stroke-dashoffset: 0.63;
+    }
+
+    to {
+      stroke-dashoffset: -1.01;
+    }
+  }
+
+  @keyframes leaf {
+    0% {
+      opacity: 0;
+      transform: translate(0, 12px) rotate(-30deg);
+    }
+
+    12%,
+    80% {
+      opacity: 1;
+    }
+
+    35% {
+      transform: translate(46px, 24px) rotate(70deg);
+    }
+
+    65% {
+      transform: translate(90px, 8px) rotate(190deg);
+    }
+
+    100% {
+      opacity: 0;
+      transform: translate(134px, 20px) rotate(330deg);
+    }
+  }
+
+  @keyframes turn {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes drift {
+    from {
+      transform: translateX(-9px);
+    }
+
+    to {
+      transform: translateX(7px);
+    }
+  }
+
+  @keyframes drift-far {
+    from {
+      transform: translateX(-16px) scale(0.72);
+    }
+
+    to {
+      transform: translateX(6px) scale(0.72);
+    }
+  }
+
+  @keyframes glint {
+    from {
+      opacity: 0.3;
+      transform: scale(0.7);
+    }
+  }
+
+  @keyframes bank {
+    from {
+      opacity: 0.25;
+      transform: translateX(-12px);
+    }
+
+    to {
+      opacity: 0.9;
+      transform: translateX(10px);
+    }
+  }
+
+  .base {
     display: flex;
-    align-items: center;
-    gap: 22px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px 24px;
+    grid-column: 1 / -1;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
   }
 
-  .plain {
+  .set {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 18px;
+  }
+
+  button {
     padding: 0;
     border: 0;
     background: none;
-    color: var(--ink-2);
-    font-size: 16px;
     cursor: pointer;
   }
 
-  .plain:hover {
+  :is(.mail, .weather, .set a, button):hover {
     color: var(--ink);
   }
 
@@ -133,12 +379,11 @@ const shown = socials.filter((s) => s.listed !== false)
     }
 
     .inner {
-      flex-direction: column;
-      align-items: flex-start;
+      grid-template-columns: 1fr;
     }
 
-    .social {
-      margin-left: -7px;
+    .weather {
+      justify-items: start;
     }
   }
 </style>

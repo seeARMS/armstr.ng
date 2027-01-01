@@ -73,6 +73,7 @@ for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(
   schema={[breadcrumbs([{ name: 'Weather', path: '/weather' }])]}
 >
   <!-- The sky, drawn by src/lib/weather-scene.ts. -->
+  <canvas class="sky sheet" data-sheet aria-hidden="true"></canvas>
   <canvas class="sky" data-sky aria-hidden="true"></canvas>
   <div class="container weather" data-now={now} data-units={units}>
     <header class:list={['hero', { off: !last }]} data-hero>
@@ -200,6 +201,7 @@ for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(
   const STEP = 900_000
 
   const sky = find<HTMLCanvasElement>('[data-sky]')
+  const sheet = find<HTMLCanvasElement>('[data-sheet]')
   const hero = find<HTMLElement>('[data-hero]')
   const page = find<HTMLElement>('.weather')
   const day = find<HTMLElement>('[data-day]')
@@ -230,16 +232,14 @@ for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(
   }
 
   const scene =
-    sky && hero && page
+    sky && sheet && hero && page
       ? createScene(
           sky,
+          sheet,
           {
             number,
-            ledges: [
-              ...[...document.querySelectorAll('.section-head, .readings div, .year')].map((element) => ({ element, edge: 'bottom' as const })),
-              ...[...document.querySelectorAll('#site-footer')].map((element) => ({ element, edge: 'top' as const })),
-            ],
-            printed: [...document.querySelectorAll('header.nav :is(.home, .links a), .weather :is(h1, h2, button, .summary, .meta, .axis, .label, dt, dd, .note), #site-footer')],
+            words: [...document.querySelectorAll('.hero h1, .summary')],
+            printed: [...document.querySelectorAll('header.nav :is(.home, .links a), .weather :is(h2, button, .meta, .axis, .label, dt, dd, .note), #site-footer')],
             horizon: find('.section-head') ?? hero,
             text: [...document.querySelectorAll('.hero h1, .units, .summary, .section-head h2, .replay, header.nav a')],
             still,
@@ -482,15 +482,22 @@ for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(
      drawn: they carry the site's colors to the script. */
   .sky {
     position: fixed;
-    inset: 0;
+    inset: 0 0 auto;
     z-index: -1;
     width: 100%;
-    height: 100%;
+    /* The same size whether or not a phone's toolbars are showing. */
+    height: 100lvh;
     border: 0 solid;
     border-color: var(--blue) transparent var(--bg);
     outline: 0 solid var(--ink-3);
     color: var(--ink);
     pointer-events: none;
+  }
+
+  /* This one scrolls with the page, and the script gives it its height. */
+  .sheet {
+    position: absolute;
+    height: 0;
   }
 
   /* Mist can be wider than a phone. */

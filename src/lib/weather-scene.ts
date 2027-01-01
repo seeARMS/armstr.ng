@@ -139,6 +139,8 @@ export function createScene(canvas: HTMLCanvasElement, page: HTMLCanvasElement, 
   let wordPools: Pool[] = []
   /** The tops of the page's letters, in columns COLUMN wide. */
   let letters: number[][] = []
+  /** Every line of text on the page, which wind passes behind. */
+  let lines: { left: number; right: number; top: number; bottom: number }[] = []
   let quiet: { left: number; right: number; top: number; bottom: number }[] = []
   /** The top of the number's ink, column by column, and its lowest points. */
   let skyline:
@@ -212,6 +214,11 @@ export function createScene(canvas: HTMLCanvasElement, page: HTMLCanvasElement, 
         for (let c = Math.floor(left / COLUMN); c <= Math.floor((right - 1) / COLUMN); c++) (found[c] ??= []).push(baseline - ink)
     }
     letters = found
+    lines = [...parts.printed, ...parts.words].flatMap((element) => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      return [...range.getClientRects()].map(({ left, right, top, bottom }) => ({ left, right, top: top + scrollY, bottom: bottom + scrollY }))
+    })
 
     wordPools = parts.words.flatMap((element) => {
       const all = [...lettersIn(element, pen)]
@@ -786,13 +793,16 @@ export function createScene(canvas: HTMLCanvasElement, page: HTMLCanvasElement, 
 
   const gusts: { x: number; y: number; length: number; pace: number; turn: number; age: number; life: number; curl: boolean }[] = []
 
-  /** Long pen strokes that ride the wind, more and faster as it picks up. */
+  /** Long pen strokes that ride the wind, more and faster as it picks up. They fade where they pass behind words. */
   function wind(dt: number, blowing: number, way: number, down: number) {
     const count = Math.round(ramp(now.wind, 3, 26) * 26 * clamp(width / 1000, 0.45, 1.4))
     if (gusts.length < count && Math.random() < dt * 9) {
+      // Mostly between the lines of text, which on a phone would hide the rest.
+      const spots = Array.from({ length: 5 }, () => down + between(0.02, 0.98) * height)
+      const clear = spots.find((y) => !lines.some(({ top, bottom }) => y > top - 12 && y < bottom + 12))
       gusts.push({
         x: between(-0.1, 1.1) * width,
-        y: between(0.02, 0.98) * height,
+        y: clear ?? spots[0],
         length: between(90, 260),
         pace: between(0.7, 1.3),
         turn: between(0, 7),
@@ -801,48 +811,57 @@ export function createScene(canvas: HTMLCanvasElement, page: HTMLCanvasElement, 
         curl: Math.random() < 0.4,
       })
     }
-    ctx.strokeStyle = colors().ink
-    ctx.lineWidth = 1
+    ctx.strokeStyle = sheet.strokeStyle = colors().ink
+    ctx.lineWidth = sheet.lineWidth = 1
+    ctx.lineCap = sheet.lineCap = 'butt'
     for (let i = gusts.length - 1; i >= 0; i--) {
       const g = gusts[i]
       g.age += dt
       g.x += way * blowing * 15 * g.pace * dt
-      if (g.age > g.life) {
+      // Once it's scrolled away, another can blow where there's someone to see it.
+      if (g.age > g.life || g.y < down - 60 || g.y > down + height + 60) {
         gusts.splice(i, 1)
         continue
       }
       const shown = Math.sin((g.age / g.life) * Math.PI)
-      const line = (along: number) => {
-        const x = g.x - way * along * g.length
-        const y = g.y + Math.sin(x * 0.011 + g.turn) * 9 + Math.sin(x * 0.027 + g.turn * 2) * 3
-        return [x, around(x, y, down)] as const
-      }
-      // Three overlapping lengths, so the ends are fainter than the middle.
-      for (const [from, to] of [[0, 1], [0.12, 0.8], [0.25, 0.6]]) {
-        ctx.globalAlpha = 0.12 * shown
-        ctx.beginPath()
-        for (let n = 0; n <= 28; n++) ctx.lineTo(...line(to + ((from - to) * n) / 28))
-        if (g.curl && from === 0) {
-          // It curls over at its head, further as it goes.
-          const [x, y] = line(0)
-          const turned = 5 * ramp(g.age / g.life, 0.1, 0.65)
-          for (let a = 0.3; a < turned; a += 0.3) {
-            const size = 13 * (1 - a / 7)
-            ctx.lineTo(x + way * Math.sin(a) * size, y - 13 + Math.cos(a) * size)
-          }
+      const [pen, up] = at(g.y, down)
+      const path: [x: number, y: number, strength: number][] = []
+      if (g.curl) {
+        // It curls over at its head, further as it goes.
+        const y = around(g.x, drift(g, g.x))
+        for (let a = 5 * ramp(g.age / g.life, 0.1, 0.65); a > 0.3; a -= 0.3) {
+          const size = 13 * (1 - a / 7)
+          path.push([g.x + way * Math.sin(a) * size, y - 13 + Math.cos(a) * size, 0.33])
         }
-        ctx.stroke()
+      }
+      for (let n = 0; n <= 28; n++) {
+        const x = g.x - (way * n * g.length) / 28
+        // Fainter toward its ends.
+        path.push([x, around(x, drift(g, x)), 0.33 + 0.67 * ramp(Math.min(n, 28 - n), 0, 9)])
+      }
+      const near = lines.filter(({ top, bottom }) => top < g.y + 50 && bottom > g.y - 50)
+      for (let n = 1; n < path.length; n++) {
+        const [x, y, strength] = path[n]
+        const seen = Math.min(1, ...near.map((l) => ramp(Math.hypot(Math.max(l.left - x, 0, x - l.right), Math.max(l.top - y, 0, y - l.bottom)), 1, 16)))
+        if (seen < 0.02) continue
+        pen.globalAlpha = 0.34 * shown * strength * seen
+        pen.beginPath()
+        pen.moveTo(path[n - 1][0], path[n - 1][1] - up)
+        pen.lineTo(x, y - up)
+        pen.stroke()
       }
     }
-    ctx.globalAlpha = 1
+    ctx.globalAlpha = sheet.globalAlpha = 1
   }
+  /** How high a stroke of wind is at a place along it. */
+  const drift = (g: { y: number; turn: number }, x: number) => g.y + Math.sin(x * 0.011 + g.turn) * 9 + Math.sin(x * 0.027 + g.turn * 2) * 3
 
   /** Bends a stroke of wind over or under the number, which is in its way. */
-  function around(x: number, y: number, down: number) {
+  function around(x: number, y: number) {
     if (!skyline) return y
     const half = (skyline.right - skyline.left) / 2
     const tall = (skyline.bottom - skyline.top) / 2
-    const off = y - (skyline.top + tall - down)
+    const off = y - (skyline.top + tall)
     const room = tall * 1.05 - Math.abs(off)
     if (room <= 0) return y
     return y + (off < 0 ? -1 : 1) * room * Math.exp(-(((x - skyline.left - half) / (half * 1.15)) ** 4))
